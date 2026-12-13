@@ -31,7 +31,7 @@
   #segs { max-height:340px; overflow:auto; padding-right:4px; }
   .bar { height:8px; background:#14161c; border-radius:6px; overflow:hidden; margin-top:8px; }
   .bar > div { height:100%; width:0; background:var(--acc); transition:width .3s; }
-  #msg { font-size:13px; color:var(--mut); margin-top:6px; min-height:18px; }
+  #msg, #msg2 { font-size:13px; color:var(--mut); margin-top:6px; min-height:18px; }
   .hidden { display:none; }
   .styles { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
   .styles label { margin:0; border:1px solid var(--line); border-radius:8px; padding:8px; cursor:pointer; color:var(--txt); }
@@ -104,6 +104,7 @@
         <button id="btnR" disabled>Generar video</button>
         <button class="sec" id="btnSrt" disabled>Descargar .srt</button>
       </div>
+      <div class="bar"><div id="bar2"></div></div><div id="msg2"></div>
       <div id="dl" style="margin-top:10px"></div>
     </div>
   </aside>
@@ -142,7 +143,7 @@ async function upload(f) {
   setMsg(`Video listo (${j.width}×${j.height}, ${j.duration.toFixed(1)} s)`, 0);
 }
 
-function setMsg(m, p) { $('msg').textContent = m; $('bar').style.width = (p*100) + '%'; }
+function setMsg(m, p) { $('msg').textContent = $('msg2').textContent = m; $('bar').style.width = $('bar2').style.width = (p*100) + '%'; }
 
 function watch(onDone) {
   clearInterval(poll);
@@ -150,7 +151,7 @@ function watch(onDone) {
     const s = await (await fetch(`/api/subtitulos/jobs/${jid}`)).json();
     setMsg(s.message || '', s.progress || 0);
     if (s.stage === 'done') { clearInterval(poll); onDone(s); }
-    if (s.stage === 'error') { clearInterval(poll); setMsg('Error: ' + s.error, 0); }
+    if (s.stage === 'error') { clearInterval(poll); setMsg('Error: ' + s.error, 0); $('btnR').disabled = !segs.length; $('btnR').textContent = 'Generar video'; }
   }, 800);
 }
 
@@ -211,9 +212,10 @@ $('btnPrev').onclick = async () => {
 $('btnBack').onclick = () => { $('prev').classList.add('hidden'); $('vid').classList.remove('hidden'); $('btnBack').disabled = true; };
 
 $('btnR').onclick = async () => {
-  $('dl').innerHTML = '';
+  $('dl').innerHTML = ''; $('btnR').disabled = true; $('btnR').textContent = 'Renderizando…';
+  setMsg('Iniciando render…', 0.02);
   await fetch(`/api/subtitulos/jobs/${jid}/render`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload())});
-  watch(() => { $('dl').innerHTML = `<a href="/api/subtitulos/jobs/${jid}/output" download><button>⬇ Descargar video</button></a>`; });
+  watch(() => { $('btnR').disabled = false; $('btnR').textContent = 'Generar video'; $('dl').innerHTML = `<a href="/api/subtitulos/jobs/${jid}/output" download><button>⬇ Descargar video</button></a>`; });
 };
 $('btnSrt').onclick = async () => {
   const r = await fetch(`/api/subtitulos/jobs/${jid}/srt`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload())});

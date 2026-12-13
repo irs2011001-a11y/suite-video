@@ -45,15 +45,30 @@ def _input(job_dir: Path) -> Path:
     raise FileNotFoundError("input")
 
 
-def render_video(job_dir: Path, ass_name: str, out_name: str) -> None:
-    run([
-        "ffmpeg", "-y", "-i", _rel(_input(job_dir)),
+def render_video(job_dir: Path, ass_name: str, out_name: str, duration: float = 0.0, progress=None) -> None:
+    """Renderiza y reporta avance real leyendo `-progress` de FFmpeg (progress(msg, 0..1))."""
+    args = [
+        "ffmpeg", "-y", "-nostdin", "-progress", "pipe:1", "-nostats", "-i", _rel(_input(job_dir)),
         "-filter_complex", vfilter(_rel(job_dir / ass_name)),
         "-map", "[v]", "-map", "0:a?",
         "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
         _rel(job_dir / out_name),
-    ])
+    ]
+    p = subprocess.Popen(args, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    tail: list[str] = []
+    for line in p.stdout:  # type: ignore[union-attr]
+        line = line.strip()
+        if line.startswith("out_time_us=") and duration > 0 and progress:
+            try:
+                frac = min(int(line.split("=")[1]) / 1e6 / duration, 1.0)
+            except ValueError:
+                continue
+            progress(f"Renderizando video… {frac * 100:.0f}%", 0.02 + 0.96 * frac)
+        elif "=" not in line.split(" ")[0]:
+            tail = (tail + [line])[-15:]  # líneas de error de ffmpeg
+    if p.wait() != 0:
+        raise RuntimeError("\n".join(tail)[-1500:])
 
 
 def render_frame(job_dir: Path, ass_name: str, t: float) -> Path:

@@ -140,8 +140,8 @@ def do_render(jid: str, req: RenderReq):
     d = _prepare(jid, req)
 
     def fn(progress):
-        progress("Renderizando video (puede tardar)…", 0.3)
-        render.render_video(d, "subs.ass", "output.mp4")
+        progress("Renderizando video…", 0.02)
+        render.render_video(d, "subs.ass", "output.mp4", state[jid].get("duration", 0), progress)
 
     run_task(jid, fn)
     return {"ok": True}

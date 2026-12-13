@@ -15,14 +15,43 @@ function RoundRect($x, $y, $w, $h, $r) {
 }
 
 $bg = RoundRect 8 8 240 240 56
-$grad = New-Object System.Drawing.Drawing2D.LinearGradientBrush ([System.Drawing.Point]::new(0,0)), ([System.Drawing.Point]::new(256,256)), ([System.Drawing.Color]::FromArgb(255,255,183,3)), ([System.Drawing.Color]::FromArgb(255,251,86,7))
-$g.FillPath($grad, $bg)
+$g.FillPath((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255,30,33,43))), $bg)
+$amber = [System.Drawing.Color]::FromArgb(255,255,183,3)
+$g.DrawPath((New-Object System.Drawing.Pen $amber, 6), $bg)
 
-$white = [System.Drawing.Brushes]::White
-$tri = @([System.Drawing.Point]::new(98,58), [System.Drawing.Point]::new(98,152), [System.Drawing.Point]::new(176,105))
-$g.FillPolygon($white, $tri)
-$g.FillPath($white, (RoundRect 52 178 152 16 16))
-$g.FillPath($white, (RoundRect 82 205 92 16 16))
+# Claqueta: cuerpo + brazo superior con franjas diagonales
+function Stripes($g, $x, $y, $w, $h) {
+  $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+  $path.AddRectangle([System.Drawing.RectangleF]::new($x, $y, $w, $h))
+  $st = $g.Save()
+  $g.SetClip($path)
+  $g.FillRectangle([System.Drawing.Brushes]::White, $x, $y, $w, $h)
+  $k = $x - $h
+  while ($k -lt $x + $w) {
+    $poly = @([System.Drawing.PointF]::new($k, $y + $h), [System.Drawing.PointF]::new($k + $h, $y),
+              [System.Drawing.PointF]::new($k + $h + 22, $y), [System.Drawing.PointF]::new($k + 22, $y + $h))
+    $g.FillPolygon([System.Drawing.Brushes]::Black, $poly)
+    $k += 44
+  }
+  $g.Restore($st)
+  $g.DrawRectangle((New-Object System.Drawing.Pen ([System.Drawing.Color]::Black), 3), $x, $y, $w, $h)
+}
+
+$g.FillPath((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255,43,47,60))), (RoundRect 44 118 168 112 14))
+$g.DrawPath((New-Object System.Drawing.Pen ([System.Drawing.Color]::White), 4), (RoundRect 44 118 168 112 14))
+Stripes $g 44 118 168 30                   # franja fija
+$armBmp = New-Object System.Drawing.Bitmap 172, 34
+$ag = [System.Drawing.Graphics]::FromImage($armBmp); $ag.SmoothingMode = 'AntiAlias'
+Stripes $ag 2 2 168 30                     # brazo (bitmap aparte, luego se rota)
+$ag.Dispose()
+$g.TranslateTransform(44, 118); $g.RotateTransform(-16)
+$g.DrawImage($armBmp, -2, -36)             # brazo abierto (bisagra izquierda)
+$g.ResetTransform()
+$g.FillEllipse((New-Object System.Drawing.SolidBrush $amber), 36, 108, 18, 18)  # bisagra
+$ab = New-Object System.Drawing.SolidBrush $amber
+$g.FillPath($ab, (RoundRect 62 164 110 10 10))
+$g.FillPath($ab, (RoundRect 62 186 74 10 10))
+$g.FillPath((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::White)), (RoundRect 62 206 50 10 10))
 
 $ms = New-Object System.IO.MemoryStream
 $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
