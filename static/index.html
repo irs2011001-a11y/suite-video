@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Subtítulos para video</title>
+<style>
+  :root { --bg:#14161c; --card:#1e212b; --line:#2e3340; --txt:#e8eaf0; --mut:#9aa1b2; --acc:#ffb703; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.4 system-ui,Segoe UI,sans-serif; background:var(--bg); color:var(--txt); }
+  header { padding:14px 22px; border-bottom:1px solid var(--line); font-weight:600; font-size:17px; }
+  main { display:grid; grid-template-columns:minmax(320px,1fr) 380px; gap:18px; padding:18px 22px; max-width:1300px; margin:auto; }
+  @media (max-width:900px){ main{grid-template-columns:1fr;} }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:14px; }
+  h3 { margin:0 0 10px; font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--mut); }
+  label { display:block; font-size:13px; color:var(--mut); margin:8px 0 3px; }
+  select,input[type=text],input[type=number],textarea { width:100%; background:#14161c; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:7px 9px; font:inherit; }
+  input[type=range]{ width:100%; }
+  input[type=color]{ width:44px; height:30px; border:none; background:none; padding:0; }
+  button { background:var(--acc); color:#1b1500; border:none; border-radius:8px; padding:9px 14px; font-weight:600; cursor:pointer; font-size:14px; }
+  button.sec { background:#2b2f3c; color:var(--txt); }
+  button:disabled { opacity:.5; cursor:default; }
+  .row { display:flex; gap:10px; align-items:end; flex-wrap:wrap; }
+  .row > * { flex:1; min-width:110px; }
+  #stage { position:relative; background:#000; border-radius:10px; overflow:hidden; text-align:center; min-height:220px; }
+  #stage video, #stage img { max-width:100%; max-height:62vh; display:block; margin:auto; }
+  #drop { border:2px dashed var(--line); border-radius:12px; padding:40px 10px; text-align:center; color:var(--mut); cursor:pointer; }
+  #drop.over { border-color:var(--acc); color:var(--txt); }
+  .seg { display:grid; grid-template-columns:62px 62px 1fr; gap:6px; margin-bottom:6px; align-items:center; }
+  .seg input { padding:5px 6px; font-size:13px; }
+  #segs { max-height:340px; overflow:auto; padding-right:4px; }
+  .bar { height:8px; background:#14161c; border-radius:6px; overflow:hidden; margin-top:8px; }
+  .bar > div { height:100%; width:0; background:var(--acc); transition:width .3s; }
+  #msg { font-size:13px; color:var(--mut); margin-top:6px; min-height:18px; }
+  .hidden { display:none; }
+  .styles { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .styles label { margin:0; border:1px solid var(--line); border-radius:8px; padding:8px; cursor:pointer; color:var(--txt); }
+  .styles input { display:none; }
+  .styles input:checked + span { color:var(--acc); font-weight:700; }
+  .styles label:has(input:checked) { border-color:var(--acc); }
+  small { color:var(--mut); }
+</style>
+</head>
+<body>
+<header>🎬 Subtítulos para video <small>· local y gratis</small></header>
+<main>
+  <section>
+    <div class="card">
+      <div id="drop">Arrastra tu video aquí o haz clic para elegirlo<input id="file" type="file" accept="video/*" class="hidden"></div>
+      <div id="stage" class="hidden"><video id="vid" controls></video><img id="prev" class="hidden"></div>
+      <div class="row" style="margin-top:10px">
+        <button class="sec" id="btnPrev" disabled>Vista previa del estilo (frame actual)</button>
+        <button class="sec" id="btnBack" disabled>Volver al video</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Subtítulos (editables)</h3>
+      <div id="segs"><small>Aún no hay transcripción.</small></div>
+    </div>
+  </section>
+
+  <aside>
+    <div class="card">
+      <h3>1 · Transcribir</h3>
+      <div class="row">
+        <div><label>Idioma del audio</label>
+          <select id="lang"><option value="es">Español</option><option value="en">Inglés</option><option value="">Autodetectar</option></select></div>
+        <div><label>Modelo</label>
+          <select id="model"><option value="base">base (rápido)</option><option value="small" selected>small (equilibrado)</option><option value="medium">medium (lento, mejor)</option></select></div>
+      </div>
+      <button id="btnTr" style="margin-top:10px" disabled>Transcribir audio</button>
+      <div class="row" style="margin-top:10px">
+        <div><label>Traducir a</label>
+          <select id="dst"><option value="en">Inglés</option><option value="es">Español</option></select></div>
+        <button class="sec" id="btnTl" disabled>Traducir</button>
+      </div>
+      <div class="bar"><div id="bar"></div></div><div id="msg"></div>
+    </div>
+
+    <div class="card">
+      <h3>2 · Estilo</h3>
+      <div class="styles">
+        <label><input type="radio" name="style" value="regular" checked><span>Regular</span></label>
+        <label><input type="radio" name="style" value="karaoke"><span>Karaoke</span></label>
+        <label><input type="radio" name="style" value="tiktok"><span>Palabra x palabra</span></label>
+        <label><input type="radio" name="style" value="kids"><span>Infantil 🌈</span></label>
+      </div>
+      <div class="row">
+        <div><label>Fuente</label><select id="font"></select></div>
+        <div><label>Posición</label><select id="pos"><option value="bottom">Abajo</option><option value="center">Centro</option><option value="top">Arriba</option></select></div>
+      </div>
+      <label>Tamaño <span id="sizeV">6</span>%</label><input id="size" type="range" min="3" max="12" step="0.5" value="6">
+      <label>Palabras por línea</label><input id="maxw" type="number" min="1" max="12" value="">
+      <div class="row">
+        <div><label>Texto</label><input id="c1" type="color" value="#ffffff"></div>
+        <div><label>Resaltado</label><input id="c2" type="color" value="#ffd400"></div>
+        <div><label>Borde</label><input id="c3" type="color" value="#000000"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>3 · Formato y exportar</h3>
+      <div class="row">
+        <div><label>Proporción</label>
+          <select id="aspect"><option value="original">Original</option><option value="16:9">16:9 horizontal</option><option value="9:16">9:16 vertical</option><option value="1:1">1:1 cuadrado</option></select></div>
+        <div><label>Ajuste</label>
+          <select id="mode"><option value="blur">Fondo desenfocado</option><option value="crop">Recortar</option><option value="pad">Barras negras</option></select></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button id="btnR" disabled>Generar video</button>
+        <button class="sec" id="btnSrt" disabled>Descargar .srt</button>
+      </div>
+      <div id="dl" style="margin-top:10px"></div>
+    </div>
+  </aside>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let jid = null, segs = [], poll = null;
+const DEFAULT_WORDS = {regular:8, karaoke:6, tiktok:3, kids:4};
+
+fetch('/api/options').then(r=>r.json()).then(o=>{
+  $('font').innerHTML = '<option value="">Automática</option>' + o.fonts.map(f=>`<option>${f}</option>`).join('');
+});
+
+const style = () => document.querySelector('input[name=style]:checked').value;
+document.querySelectorAll('input[name=style]').forEach(r => r.onchange = () => { $('maxw').value = DEFAULT_WORDS[style()]; });
+$('maxw').value = DEFAULT_WORDS.regular;
+$('size').oninput = () => $('sizeV').textContent = $('size').value;
+
+const drop = $('drop');
+drop.onclick = () => $('file').click();
+drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files[0]) upload(e.dataTransfer.files[0]); };
+$('file').onchange = e => e.target.files[0] && upload(e.target.files[0]);
+
+async function upload(f) {
+  setMsg('Subiendo…', 0.05);
+  const fd = new FormData(); fd.append('file', f);
+  const r = await fetch('/api/upload', {method:'POST', body:fd});
+  if (!r.ok) { setMsg('Video no válido', 0); return; }
+  const j = await r.json(); jid = j.id;
+  $('vid').src = `/api/jobs/${jid}/video`;
+  drop.classList.add('hidden'); $('stage').classList.remove('hidden');
+  ['btnTr','btnPrev'].forEach(i => $(i).disabled = false);
+  setMsg(`Video listo (${j.width}×${j.height}, ${j.duration.toFixed(1)} s)`, 0);
+}
+
+function setMsg(m, p) { $('msg').textContent = m; $('bar').style.width = (p*100) + '%'; }
+
+function watch(onDone) {
+  clearInterval(poll);
+  poll = setInterval(async () => {
+    const s = await (await fetch(`/api/jobs/${jid}`)).json();
+    setMsg(s.message || '', s.progress || 0);
+    if (s.stage === 'done') { clearInterval(poll); onDone(s); }
+    if (s.stage === 'error') { clearInterval(poll); setMsg('Error: ' + s.error, 0); }
+  }, 800);
+}
+
+$('btnTr').onclick = async () => {
+  await fetch(`/api/jobs/${jid}/transcribe`, {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({language: $('lang').value || null, model: $('model').value})});
+  watch(s => { segs = s.segments; renderSegs(); });
+};
+
+$('btnTl').onclick = async () => {
+  readSegs();
+  const src = $('lang').value || 'es', dst = $('dst').value;
+  if (src === dst) { setMsg('El idioma origen y destino son iguales', 0); return; }
+  await fetch(`/api/jobs/${jid}/translate`, {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({segments: segs, src, dst})});
+  watch(s => { segs = s.segments; renderSegs(); });
+};
+
+function renderSegs() {
+  const box = $('segs'); box.innerHTML = '';
+  segs.forEach((s, i) => {
+    const d = document.createElement('div'); d.className = 'seg';
+    d.innerHTML = `<input type="number" step="0.01" value="${s.start}" data-i="${i}" data-k="start">
+                   <input type="number" step="0.01" value="${s.end}" data-i="${i}" data-k="end">
+                   <input type="text" value="${s.text.replace(/"/g,'&quot;')}" data-i="${i}" data-k="text">`;
+    box.appendChild(d);
+  });
+  ['btnTl','btnR','btnSrt'].forEach(i => $(i).disabled = !segs.length);
+}
+
+function readSegs() {
+  document.querySelectorAll('#segs input').forEach(el => {
+    const s = segs[el.dataset.i], k = el.dataset.k;
+    if (k === 'text') {
+      if (s.text !== el.value) { s.text = el.value; s.words = []; }  // texto editado → tiempos reproporcionados
+    } else s[k] = parseFloat(el.value);
+  });
+}
+
+function payload() {
+  readSegs();
+  return {
+    segments: segs, aspect: $('aspect').value, mode: $('mode').value, time: $('vid').currentTime || 1,
+    options: { style: style(), font: $('font').value || null, pos: $('pos').value, size_pct: +$('size').value,
+      max_words: +$('maxw').value || DEFAULT_WORDS[style()], primary: $('c1').value, highlight: $('c2').value, outline: $('c3').value }
+  };
+}
+
+$('btnPrev').onclick = async () => {
+  if (!segs.length) { setMsg('Primero transcribe el audio', 0); return; }
+  setMsg('Generando vista previa…', 0.3);
+  const r = await fetch(`/api/jobs/${jid}/preview`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload())});
+  if (!r.ok) { setMsg('Error en vista previa', 0); return; }
+  $('prev').src = URL.createObjectURL(await r.blob());
+  $('prev').classList.remove('hidden'); $('vid').classList.add('hidden'); $('btnBack').disabled = false;
+  setMsg('', 0);
+};
+$('btnBack').onclick = () => { $('prev').classList.add('hidden'); $('vid').classList.remove('hidden'); $('btnBack').disabled = true; };
+
+$('btnR').onclick = async () => {
+  $('dl').innerHTML = '';
+  await fetch(`/api/jobs/${jid}/render`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload())});
+  watch(() => { $('dl').innerHTML = `<a href="/api/jobs/${jid}/output" download><button>⬇ Descargar video</button></a>`; });
+};
+$('btnSrt').onclick = async () => {
+  await fetch(`/api/jobs/${jid}/preview`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload())});
+  location.href = `/api/jobs/${jid}/srt`;
+};
+</script>
+</body>
+</html>
