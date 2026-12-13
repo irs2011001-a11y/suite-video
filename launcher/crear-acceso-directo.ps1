@@ -1,6 +1,6 @@
 # Crea el acceso directo "Suite Video" en el escritorio (abre la app en su propia ventana).
 $root = Split-Path $PSScriptRoot -Parent
-$ico = Join-Path $PSScriptRoot "suite-video.ico"
+$ico = Join-Path $PSScriptRoot "suite-video-claqueta.ico"
 if (-not (Test-Path $ico)) { & (Join-Path $PSScriptRoot "make-icon.ps1") }
 $desktop = [Environment]::GetFolderPath("Desktop")
 $s = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $desktop "Suite Video.lnk"))

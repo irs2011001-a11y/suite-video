@@ -1,6 +1,6 @@
-# Genera suite-video.ico (PNG 256px dentro de un .ico) con System.Drawing. Sin dependencias.
+# Genera suite-video-claqueta.ico (PNG 256px dentro de un .ico) con System.Drawing. Sin dependencias.
 Add-Type -AssemblyName System.Drawing
-$out = Join-Path $PSScriptRoot "suite-video.ico"
+$out = Join-Path $PSScriptRoot "suite-video-claqueta.ico"
 $n = 256
 $bmp = New-Object System.Drawing.Bitmap $n, $n
 $g = [System.Drawing.Graphics]::FromImage($bmp)
