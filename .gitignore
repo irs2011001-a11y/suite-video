@@ -1,4 +1,4 @@
 .venv/
-jobs/
+data/
 __pycache__/
 *.pyc

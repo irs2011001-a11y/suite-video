@@ -1,4 +1,4 @@
-"""Servidor local: subir video → transcribir → (traducir) → previsualizar → renderizar."""
+"""API de la app Subtítulos: subir video → transcribir → (traducir) → previsualizar → renderizar."""
 from __future__ import annotations
 
 import shutil
@@ -6,29 +6,29 @@ import threading
 import uuid
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse
-from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+
+from core import common
 
 from . import ass, render
 from .transcribe import transcribe
 from .translate import translate_segments
 
-ROOT = Path(__file__).resolve().parent.parent
-JOBS = ROOT / "jobs"
+APP_ID = "subtitulos"
+router = APIRouter(prefix=f"/api/{APP_ID}")
+JOBS = common.app_data(APP_ID) / "jobs"
 JOBS.mkdir(exist_ok=True)
-
-app = FastAPI(title="Subtítulos para video")
 state: dict[str, dict] = {}
 
 
 def job_dir(jid: str) -> Path:
+    if not jid.isalnum():
+        raise HTTPException(400, "id inválido")
     d = JOBS / jid
     if jid not in state and not d.exists():
         raise HTTPException(404, "Job no existe")
-    if not jid.isalnum():
-        raise HTTPException(400, "id inválido")
     return d
 
 
@@ -40,16 +40,17 @@ def run_task(jid: str, fn) -> None:
         st.update(message=msg, progress=p)
 
     def worker() -> None:
-        try:
-            fn(progress)
-            st.update(stage="done", progress=1.0, message="Listo")
-        except Exception as e:  # noqa: BLE001
-            st.update(stage="error", error=str(e), message="Error")
+        with common.busy():
+            try:
+                fn(progress)
+                st.update(stage="done", progress=1.0, message="Listo")
+            except Exception as e:  # noqa: BLE001
+                st.update(stage="error", error=str(e), message="Error")
 
     threading.Thread(target=worker, daemon=True).start()
 
 
-@app.post("/api/upload")
+@router.post("/upload")
 async def upload(file: UploadFile = File(...)):
     jid = uuid.uuid4().hex[:10]
     d = JOBS / jid
@@ -66,7 +67,7 @@ async def upload(file: UploadFile = File(...)):
     return {"id": jid, **info}
 
 
-@app.get("/api/jobs/{jid}")
+@router.get("/jobs/{jid}")
 def status(jid: str):
     job_dir(jid)
     return state.get(jid, {})
@@ -77,7 +78,7 @@ class TranscribeReq(BaseModel):
     model: str = "small"
 
 
-@app.post("/api/jobs/{jid}/transcribe")
+@router.post("/jobs/{jid}/transcribe")
 def do_transcribe(jid: str, req: TranscribeReq):
     d = job_dir(jid)
     st = state[jid]
@@ -97,7 +98,7 @@ class TranslateReq(BaseModel):
     dst: str
 
 
-@app.post("/api/jobs/{jid}/translate")
+@router.post("/jobs/{jid}/translate")
 def do_translate(jid: str, req: TranslateReq):
     job_dir(jid)
     st = state[jid]
@@ -112,50 +113,54 @@ def do_translate(jid: str, req: TranslateReq):
 class RenderReq(BaseModel):
     segments: list[dict]
     options: dict = {}
-    aspect: str = "original"  # original | 16:9 | 9:16 | 1:1
-    mode: str = "blur"  # blur | crop | pad
     time: float = 1.0  # solo preview
 
 
 def _prepare(jid: str, req: RenderReq):
     d = job_dir(jid)
     info = state[jid]
-    w, h = render.out_size(req.aspect, info["width"], info["height"])
+    w, h = render.even(info["width"]), render.even(info["height"])
     (d / "subs.ass").write_text(ass.build_ass(req.segments, w, h, req.options), encoding="utf-8")
     (d / "subs.srt").write_text(ass.build_srt(req.segments), encoding="utf-8")
-    return d, w, h
+    return d
 
 
-@app.post("/api/jobs/{jid}/preview")
+@router.post("/jobs/{jid}/preview")
 def preview(jid: str, req: RenderReq):
-    d, w, h = _prepare(jid, req)
+    d = _prepare(jid, req)
     try:
-        # vista previa reducida para ir rápido
-        p = render.render_frame(d, "subs.ass", w, h, req.mode, req.time)
+        p = render.render_frame(d, "subs.ass", req.time)
     except Exception as e:  # noqa: BLE001
         raise HTTPException(500, str(e))
     return FileResponse(p, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
-@app.post("/api/jobs/{jid}/render")
+@router.post("/jobs/{jid}/render")
 def do_render(jid: str, req: RenderReq):
-    d, w, h = _prepare(jid, req)
+    d = _prepare(jid, req)
 
     def fn(progress):
         progress("Renderizando video (puede tardar)…", 0.3)
-        render.render_video(d, "subs.ass", w, h, req.mode, "output.mp4")
+        render.render_video(d, "subs.ass", "output.mp4")
 
     run_task(jid, fn)
     return {"ok": True}
 
 
-@app.get("/api/jobs/{jid}/video")
+@router.post("/jobs/{jid}/srt")
+def make_srt(jid: str, req: RenderReq):
+    d = job_dir(jid)
+    return PlainTextResponse(ass.build_srt(req.segments),
+                             headers={"Content-Disposition": 'attachment; filename="subtitulos.srt"'})
+
+
+@router.get("/jobs/{jid}/video")
 def video(jid: str):
     d = job_dir(jid)
     return FileResponse(next(d.glob("input.*")))
 
 
-@app.get("/api/jobs/{jid}/output")
+@router.get("/jobs/{jid}/output")
 def output(jid: str):
     d = job_dir(jid)
     if not (d / "output.mp4").exists():
@@ -163,16 +168,6 @@ def output(jid: str):
     return FileResponse(d / "output.mp4", media_type="video/mp4", filename="video_con_subtitulos.mp4")
 
 
-@app.get("/api/jobs/{jid}/srt")
-def srt(jid: str):
-    d = job_dir(jid)
-    return PlainTextResponse((d / "subs.srt").read_text(encoding="utf-8"),
-                             headers={"Content-Disposition": 'attachment; filename="subtitulos.srt"'})
-
-
-@app.get("/api/options")
+@router.get("/options")
 def options():
     return {"fonts": list(ass.FONTS.keys())}
-
-
-app.mount("/", StaticFiles(directory=ROOT / "static", html=True), name="static")

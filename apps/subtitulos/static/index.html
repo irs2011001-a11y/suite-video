@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="utf-8">
@@ -42,7 +42,7 @@
 </style>
 </head>
 <body>
-<header>🎬 Subtítulos para video <small>· local y gratis</small></header>
+<header><a href="/" style="color:inherit;text-decoration:none" title="Volver a Suite Video">← Suite Video</a> &nbsp;·&nbsp; 💬 Subtítulos <small>· local y gratis</small></header>
 <main>
   <section>
     <div class="card">
@@ -99,14 +99,8 @@
     </div>
 
     <div class="card">
-      <h3>3 · Formato y exportar</h3>
+      <h3>3 · Exportar</h3>
       <div class="row">
-        <div><label>Proporción</label>
-          <select id="aspect"><option value="original">Original</option><option value="16:9">16:9 horizontal</option><option value="9:16">9:16 vertical</option><option value="1:1">1:1 cuadrado</option></select></div>
-        <div><label>Ajuste</label>
-          <select id="mode"><option value="blur">Fondo desenfocado</option><option value="crop">Recortar</option><option value="pad">Barras negras</option></select></div>
-      </div>
-      <div class="row" style="margin-top:12px">
         <button id="btnR" disabled>Generar video</button>
         <button class="sec" id="btnSrt" disabled>Descargar .srt</button>
       </div>
@@ -120,7 +114,7 @@ const $ = id => document.getElementById(id);
 let jid = null, segs = [], poll = null;
 const DEFAULT_WORDS = {regular:8, karaoke:6, tiktok:3, kids:4};
 
-fetch('/api/options').then(r=>r.json()).then(o=>{
+fetch('/api/subtitulos/options').then(r=>r.json()).then(o=>{
   $('font').innerHTML = '<option value="">Automática</option>' + o.fonts.map(f=>`<option>${f}</option>`).join('');
 });
 
@@ -139,10 +133,10 @@ $('file').onchange = e => e.target.files[0] && upload(e.target.files[0]);
 async function upload(f) {
   setMsg('Subiendo…', 0.05);
   const fd = new FormData(); fd.append('file', f);
-  const r = await fetch('/api/upload', {method:'POST', body:fd});
+  const r = await fetch('/api/subtitulos/upload', {method:'POST', body:fd});
   if (!r.ok) { setMsg('Video no válido', 0); return; }
   const j = await r.json(); jid = j.id;
-  $('vid').src = `/api/jobs/${jid}/video`;
+  $('vid').src = `/api/subtitulos/jobs/${jid}/video`;
   drop.classList.add('hidden'); $('stage').classList.remove('hidden');
   ['btnTr','btnPrev'].forEach(i => $(i).disabled = false);
   setMsg(`Video listo (${j.width}×${j.height}, ${j.duration.toFixed(1)} s)`, 0);
@@ -153,7 +147,7 @@ function setMsg(m, p) { $('msg').textContent = m; $('bar').style.width = (p*100)
 function watch(onDone) {
   clearInterval(poll);
   poll = setInterval(async () => {
-    const s = await (await fetch(`/api/jobs/${jid}`)).json();
+    const s = await (await fetch(`/api/subtitulos/jobs/${jid}`)).json();
     setMsg(s.message || '', s.progress || 0);
     if (s.stage === 'done') { clearInterval(poll); onDone(s); }
     if (s.stage === 'error') { clearInterval(poll); setMsg('Error: ' + s.error, 0); }
@@ -161,7 +155,7 @@ function watch(onDone) {
 }
 
 $('btnTr').onclick = async () => {
-  await fetch(`/api/jobs/${jid}/transcribe`, {method:'POST', headers:{'Content-Type':'application/json'},
+  await fetch(`/api/subtitulos/jobs/${jid}/transcribe`, {method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({language: $('lang').value || null, model: $('model').value})});
   watch(s => { segs = s.segments; renderSegs(); });
 };
@@ -170,7 +164,7 @@ $('btnTl').onclick = async () => {
   readSegs();
   const src = $('lang').value || 'es', dst = $('dst').value;
   if (src === dst) { setMsg('El idioma origen y destino son iguales', 0); return; }
-  await fetch(`/api/jobs/${jid}/translate`, {method:'POST', headers:{'Content-Type':'application/json'},
+  await fetch(`/api/subtitulos/jobs/${jid}/translate`, {method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({segments: segs, src, dst})});
   watch(s => { segs = s.segments; renderSegs(); });
 };
@@ -199,7 +193,7 @@ function readSegs() {
 function payload() {
   readSegs();
   return {
-    segments: segs, aspect: $('aspect').value, mode: $('mode').value, time: $('vid').currentTime || 1,
+    segments: segs, time: $('vid').currentTime || 1,
     options: { style: style(), font: $('font').value || null, pos: $('pos').value, size_pct: +$('size').value,
       max_words: +$('maxw').value || DEFAULT_WORDS[style()], primary: $('c1').value, highlight: $('c2').value, outline: $('c3').value }
   };
@@ -208,7 +202,7 @@ function payload() {
 $('btnPrev').onclick = async () => {
   if (!segs.length) { setMsg('Primero transcribe el audio', 0); return; }
   setMsg('Generando vista previa…', 0.3);
-  const r = await fetch(`/api/jobs/${jid}/preview`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload())});
+  const r = await fetch(`/api/subtitulos/jobs/${jid}/preview`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload())});
   if (!r.ok) { setMsg('Error en vista previa', 0); return; }
   $('prev').src = URL.createObjectURL(await r.blob());
   $('prev').classList.remove('hidden'); $('vid').classList.add('hidden'); $('btnBack').disabled = false;
@@ -218,13 +212,14 @@ $('btnBack').onclick = () => { $('prev').classList.add('hidden'); $('vid').class
 
 $('btnR').onclick = async () => {
   $('dl').innerHTML = '';
-  await fetch(`/api/jobs/${jid}/render`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload())});
-  watch(() => { $('dl').innerHTML = `<a href="/api/jobs/${jid}/output" download><button>⬇ Descargar video</button></a>`; });
+  await fetch(`/api/subtitulos/jobs/${jid}/render`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload())});
+  watch(() => { $('dl').innerHTML = `<a href="/api/subtitulos/jobs/${jid}/output" download><button>⬇ Descargar video</button></a>`; });
 };
 $('btnSrt').onclick = async () => {
-  await fetch(`/api/jobs/${jid}/preview`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload())});
-  location.href = `/api/jobs/${jid}/srt`;
+  const r = await fetch(`/api/subtitulos/jobs/${jid}/srt`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload())});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = 'subtitulos.srt'; a.click();
 };
+setInterval(() => fetch('/api/_ping').catch(() => {}), 5000);
 </script>
 </body>
 </html>

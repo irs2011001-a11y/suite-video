@@ -1,21 +1,27 @@
-# Subtítulos para video (app local, 100% gratis)
+# Suite Video (apps locales de video, 100% gratis)
 
 ## Reglas
 - Solo software gratuito/open source, sin APIs de pago ni cuentas. Todo local.
-- Idioma de UI: español. Videos origen: español (+ traducción es↔en).
+- UI en español. Videos origen: español (+ traducción es↔en).
+- Una app = una carpeta en `apps/` (monorepo, un solo repo de GitHub).
 
 ## Arquitectura
-- `app/main.py` FastAPI: upload → transcribe → translate → preview/render. Jobs en `jobs/<id>/` (ignorado en git).
-- `app/transcribe.py` faster-whisper (CPU, int8, `word_timestamps`). Modelo por defecto `small`.
-- `app/translate.py` Argos Translate offline (modelo se descarga una vez). Palabras traducidas se reparten por longitud.
-- `app/ass.py` genera ASS: estilos `regular`, `karaoke` (\kf), `tiktok` (palabra resaltada), `kids` (colores + pop). También SRT.
-- `app/render.py` FFmpeg: reencuadre `blur|crop|pad` a 16:9, 9:16, 1:1 u original + `ass` filter con `fontsdir=fonts`.
-- `static/index.html` UI única (vanilla JS).
-- `fonts/` fuentes libres (Bangers OFL, Luckiest Guy Apache).
+- `core/server.py`: servidor FastAPI único (puerto **8765**). Descubre `apps/<id>/app.json` + `router.py` (variable `router`), sirve `apps/<id>/static/` en `/<id>/`. Home en `core/static/index.html` (tarjetas desde `/api/_apps`).
+- `core/common.py`: `ROOT`, `app_data(id)` → `data/<id>/`, `busy()` (evita autoapagado durante trabajos).
+- Autoapagado: las páginas llaman `/api/_ping` cada 5 s; sin latidos 90 s (y sin trabajo en curso) el servidor se cierra. `SUITE_AUTOEXIT=0` lo desactiva (run.bat).
+- `launcher/suite-video.vbs`: arranca servidor oculto + abre Edge `--app` (ventana propia, perfil en `data/edge-profile`). `launcher/crear-acceso-directo.ps1` crea el icono del escritorio; `make-icon.ps1` genera el `.ico`.
+- `fonts/`: fuentes libres compartidas (Bangers OFL, Luckiest Guy Apache); ffmpeg usa `fontsdir=fonts` con cwd = ROOT.
 
-## Ejecutar
-`run.bat` → http://127.0.0.1:8000
+## Apps
+- `apps/subtitulos`: faster-whisper (CPU, int8, modelo `small` por defecto) → segmentos con palabras; Argos Translate **1.9.6** (offline; stanza parcheado en `translate.py`); ASS `regular|karaoke|tiktok|kids` + SRT; render FFmpeg al tamaño original.
+- Pendiente: `apps/reencuadre` (ver `docs/reencuadre-notas.md`). Usar `apps/subtitulos` como plantilla.
 
-## Decisiones
-- Sin GPU NVIDIA → Whisper CPU. FFmpeg y Git ya instalados; Python 3.12 instalado vía winget.
-- Rutas a FFmpeg relativas al ROOT (cwd) para evitar escapes de `C:` en el filtro `ass`.
+## Nueva app
+1. Crear `apps/<id>/` con `__init__.py`, `app.json` (`name`, `description`, `icon`), `router.py` (`router = APIRouter(prefix="/api/<id>")`), `static/index.html`.
+2. Incluir en la UI el latido `setInterval(() => fetch('/api/_ping'), 5000)` y un enlace `← Suite Video` a `/`.
+3. Envolver trabajos largos con `with common.busy():`.
+
+## Decisiones / entorno
+- Sin GPU NVIDIA → Whisper CPU. FFmpeg, Git y Python 3.12 (winget) instalados.
+- `av` fijado <17 (faster-whisper); `argostranslate==1.9.6` (1.11 devuelve texto basura).
+- Ejecutar en desarrollo: `run.bat`. Uso normal: icono «Suite Video» del escritorio.
