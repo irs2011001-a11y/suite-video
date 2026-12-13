@@ -14,7 +14,8 @@
 
 ## Apps
 - `apps/subtitulos`: faster-whisper (CPU, int8, modelo `small` por defecto) → segmentos con palabras; Argos Translate **1.9.6** (offline; stanza parcheado en `translate.py`); ASS `regular|karaoke|tiktok|kids` + SRT; render FFmpeg al tamaño original.
-- Pendiente: `apps/reencuadre` (ver `docs/reencuadre-notas.md`). Usar `apps/subtitulos` como plantilla.
+- `apps/reencuadre`: `frame.py` (filtros FFmpeg crop con desplazamiento x/y, pad, blur; salida 16:9/9:16/1:1/original) + `router.py` (upload → preview PNG → render async → output). Probada con video sintético 1280x720 → 1080x1920.
+- Ideas pendientes de Reencuadre: presets por plataforma, seguimiento de personaje (ver `docs/reencuadre-notas.md`).
 
 ## Nueva app
 1. Crear `apps/<id>/` con `__init__.py`, `app.json` (`name`, `description`, `icon`), `router.py` (`router = APIRouter(prefix="/api/<id>")`), `static/index.html`.

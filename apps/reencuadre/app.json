@@ -1,0 +1,5 @@
+{
+  "name": "Reencuadre",
+  "description": "Cambia el formato del video (16:9, 9:16, 1:1): recorte con desplazamiento, barras negras o fondo desenfocado.",
+  "icon": "📐"
+}
