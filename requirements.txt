@@ -2,5 +2,5 @@ fastapi
 uvicorn[standard]
 python-multipart
 faster-whisper
-argostranslate
+argostranslate==1.9.6
 av>=14,<17

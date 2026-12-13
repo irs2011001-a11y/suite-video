@@ -2,6 +2,21 @@
 from __future__ import annotations
 
 
+def _patch_sentence_splitter() -> None:
+    """Argos 1.9 usa stanza para dividir oraciones y falla con su resources.json actual.
+    Cada segmento ya es corto, así que lo tratamos como una sola oración."""
+    import types
+
+    import argostranslate.translate as tr
+
+    def fake_pipeline(**_kw):
+        def run(text: str):
+            return types.SimpleNamespace(sentences=[types.SimpleNamespace(text=text)])
+        return run
+
+    tr.stanza.Pipeline = fake_pipeline
+
+
 def ensure_pair(src: str, dst: str, progress) -> None:
     import argostranslate.package as pkg
     import argostranslate.translate as tr
@@ -35,6 +50,7 @@ def split_words(text: str, start: float, end: float) -> list[dict]:
 def translate_segments(segments: list[dict], src: str, dst: str, progress) -> list[dict]:
     import argostranslate.translate as tr
 
+    _patch_sentence_splitter()
     ensure_pair(src, dst, progress)
     out = []
     n = max(len(segments), 1)
