@@ -1,7 +1,8 @@
 """Render: cada escena = imagen animada (cámara + efecto + partículas, o paralaje 2.5D) + voz, con fundido; luego concat.
 
 Animaciones (todas locales y gratuitas, solo FFmpeg + numpy):
-- motion:    still | zoom_in | zoom_out | pan_right | pan_left | parallax_h | parallax_v (requiere mapa de profundidad)
+- motion:    still | zoom_in | zoom_out | pan_right | pan_left | parallax_h | parallax_v | layers_hop | layers_idle
+             (parallax_* y layers_* requieren mapa de profundidad)
 - effect:    none | breathe | sway | float | shake   (se suma al movimiento de cámara)
 - particles: none | snow | rain | stars | bubbles | fireflies   (capa superpuesta con mezcla "screen")
 """
@@ -15,7 +16,7 @@ import numpy as np
 FPS = 30
 SIZES = {"16:9": (1280, 720), "9:16": (720, 1280)}
 MOTIONS = ["zoom_in", "zoom_out", "pan_right", "pan_left"]          # ciclo por defecto al crear escenas
-ALL_MOTIONS = ["still"] + MOTIONS + ["parallax_h", "parallax_v"]
+ALL_MOTIONS = ["still"] + MOTIONS + ["parallax_h", "parallax_v", "layers_hop", "layers_idle"]
 EFFECTS = ["none", "breathe", "sway", "float", "shake"]
 PARTICLES = ["none", "snow", "rain", "stars", "bubbles", "fireflies"]
 FADE = 0.3
@@ -179,6 +180,14 @@ def parallax_frames(image: Path, depth: Path, w: int, h: int, n_frames: int, ver
         yield fr[oy:oy + h, ox:ox + w]
 
 
+def layers_clip_frames(image: Path, depth: Path, w: int, h: int, n_frames: int, style: str):
+    from . import layers
+    img = _load(image, w, h)
+    d = _load(depth, w, h, gray=True, extra=",gblur=sigma=2")[..., 0].astype(np.float32)
+    d = (d - d.min()) / max(float(d.max() - d.min()), 1.0)
+    return layers.layer_frames(img, d, n_frames, style)
+
+
 # ------------------------------------------------------------------ clip
 def render_clip(image: Path, voice: Path | None, dur: float, motion: str, aspect: str, out: Path,
                 effect: str = "none", particles: str = "none", depth: Path | None = None) -> None:
@@ -186,12 +195,13 @@ def render_clip(image: Path, voice: Path | None, dur: float, motion: str, aspect
     frames = round(dur * FPS)
     tmp: list[Path] = []
     args = ["ffmpeg", "-y", "-nostdin"]
-    parallax = motion.startswith("parallax")
-    if parallax:
+    if motion.startswith(("parallax", "layers")):
         if not depth or not depth.exists():
-            raise RuntimeError("Falta el mapa de profundidad para el paralaje")
+            raise RuntimeError("Falta el mapa de profundidad para esta animación")
         base = out.with_name("base.mp4")
-        _encode(parallax_frames(image, depth, w, h, frames, motion == "parallax_v"), w, h, base)
+        gen = (layers_clip_frames(image, depth, w, h, frames, motion.split("_")[1]) if motion.startswith("layers")
+               else parallax_frames(image, depth, w, h, frames, motion == "parallax_v"))
+        _encode(gen, w, h, base)
         tmp.append(base)
         args += ["-i", str(base)]
         chain = "[0:v]null[m]"

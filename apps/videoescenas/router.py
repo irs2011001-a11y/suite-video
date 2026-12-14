@@ -284,8 +284,8 @@ def render_project(pid: str):
 
     def task(progress):
         d = PROJECTS / pid
-        # mapas de profundidad para escenas con paralaje (una sola vez por imagen)
-        need = [s for s in scenes if s["motion"].startswith("parallax")
+        # mapas de profundidad para escenas con paralaje o capas (una sola vez por imagen)
+        need = [s for s in scenes if s["motion"].startswith(("parallax", "layers"))
                 and not (d / "scenes" / s["id"] / f"depth_{s['image_rev']}.png").exists()]
         if need:
             progress("Calculando profundidad (paralaje)…", 0.02)
