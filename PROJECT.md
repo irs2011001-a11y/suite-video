@@ -16,7 +16,8 @@
 - `apps/subtitulos`: faster-whisper (CPU, int8, modelo `small` por defecto) → segmentos con palabras; Argos Translate **1.9.6** (offline; stanza parcheado en `translate.py`); ASS `regular|karaoke|tiktok|kids` + SRT; render FFmpeg al tamaño original.
 - `apps/reencuadre`: `frame.py` (filtros FFmpeg crop con desplazamiento x/y, pad, blur; salida 16:9/9:16/1:1/original) + `router.py` (upload → preview PNG → render async → output). Probada con video sintético 1280x720 → 1080x1920.
 - Ideas pendientes de Reencuadre: presets por plataforma, seguimiento de personaje (ver `docs/reencuadre-notas.md`).
-- `apps/videoescenas` (PLANEADA, sin código): guion/idea → escenas → imagen IA con personajes consistentes + voz local → video. Diseño y fases en `docs/videoescenas-diseno.md`. Siguiente paso: fase 0 (spike de velocidad de IA local de imágenes en CPU).
+- `apps/videoescenas` (MVP): proyecto (`data/videoescenas/projects/<id>/project.json`) → escenas (`scripts.py`: reglas sin IA, Ollama opcional si está instalado) → imágenes IA locales (`images.py` + `imgworker.py`, SD-Turbo CPU ~1-2 min/imagen, proceso aparte con `data/spike/venv`; estilo forzado + ficha de personaje + semilla fija) o subidas → voz (`voice.py`, Windows SAPI: es-MX Sabina / en-US Zira) → render (`render.py`: Ken Burns + fundido por escena, concat; 1280x720 o 720x1280). Un solo trabajo a la vez (409 si hay otro). UI es/en con editor de escenas. Diseño y spikes en `docs/videoescenas-diseno.md`.
+  - Pendiente: Piper (voces mejores), Ollama (guion desde idea), upscale de imágenes (se generan a 640x360), subtítulos y música, img2img/IP-Adapter para identidad, cola de generación.
 
 ## Nueva app
 1. Crear `apps/<id>/` con `__init__.py`, `app.json` (`name`, `description`, `icon`), `router.py` (`router = APIRouter(prefix="/api/<id>")`), `static/index.html`.
