@@ -54,3 +54,10 @@ Esquema de personaje: `{name, description, style, seed, ref_images[]}` (se inyec
 - Piper no tiene voces infantiles; usar narración cálida adulta.
 - Ollama en CPU: modelos 3B–7B, decenas de segundos por escena.
 - Usar `common.busy()` en trabajos largos y cola de jobs como en `apps/subtitulos`.
+
+## Animación de imágenes (2026-12-14)
+Por escena: `motion` (still, zoom_in, zoom_out, pan_right, pan_left, parallax_h, parallax_v) + `effect` (none, breathe, sway, float, shake) + `particles` (none, snow, rain, stars, bubbles, fireflies). Todo en `render.py`.
+- Efectos: expresiones `zoompan` (sway añade `rotate`); suman a la cámara. ~1-5 s por clip de 3 s.
+- Partículas: numpy → vídeo sobre negro mezclado con `blend=screen` en RGB (`gbrp`; en YUV deforma colores). ~4-9 s por clip de 3 s.
+- Paralaje 2.5D: Depth-Anything-V2-Small (HF, ~100 MB, `depthworker.py`, mapa guardado `depth_<rev>.png`) + desplazamiento por píxel en numpy (órbita de 5 s). ~12 s por clip de 5 s; mapa de profundidad automático al renderizar. Limitación: leve halo en bordes del personaje.
+- Video IA real (imagen→video): **no implementado**. SVD (stabilityai) es modelo con acceso restringido (requiere cuenta HF y aceptar licencia) y ~4 GB; en CPU de 2 núcleos sería de decenas de minutos por clip. Pendiente de decisión del usuario.
