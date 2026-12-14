@@ -31,6 +31,12 @@ Esquema de personaje: `{name, description, style, seed, ref_images[]}` (se inyec
 - Umbral de decisión: ≤ ~2 min/imagen aceptable en cola; > 5 min → descartar y usar banco/propias.
 - Registrar resultado en este archivo.
 
+### Resultado spike (2026-12-14) — i3-7020U 2 núcleos, 16 GB, sin GPU
+- Modelo `stabilityai/sd-turbo`, 512x512, 2 pasos, seed fija, `docs/spike/bench_sd.py`.
+- **Velocidad: ~42 s/imagen** (la primera 102 s por calentamiento). Carga del modelo: 10 min la primera vez (descarga), segundos después. Bajo el umbral de 2 min → **viable en cola**. Un video de 20 escenas ≈ 14 min de imágenes.
+- **Consistencia (solo prompt + seed): parcial.** Zorro naranja reconocible, pero el estilo cambia (escena 1 caricatura, las demás más realistas/acuarela), la bufanda azul aparece distinta y acciones como saludar/comer no se siguen bien. **No basta** para personajes fijos.
+- Próximo: probar img2img desde imagen de referencia (fuerza ~0,5–0,6) y/o estilo más forzado («flat vector cartoon, thick outlines»), y medir de nuevo. IP-Adapter solo si hace falta.
+
 ## Fases
 0. Spike IA local (tiempo + calidad + consistencia).
 1. MVP: script→escenas (Ollama/reglas), editor, imágenes (IA si viable + propias/banco), voz, Ken Burns + transiciones, MP4 16:9 y 9:16.
