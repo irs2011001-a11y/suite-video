@@ -35,7 +35,13 @@ Esquema de personaje: `{name, description, style, seed, ref_images[]}` (se inyec
 - Modelo `stabilityai/sd-turbo`, 512x512, 2 pasos, seed fija, `docs/spike/bench_sd.py`.
 - **Velocidad: ~42 s/imagen** (la primera 102 s por calentamiento). Carga del modelo: 10 min la primera vez (descarga), segundos después. Bajo el umbral de 2 min → **viable en cola**. Un video de 20 escenas ≈ 14 min de imágenes.
 - **Consistencia (solo prompt + seed): parcial.** Zorro naranja reconocible, pero el estilo cambia (escena 1 caricatura, las demás más realistas/acuarela), la bufanda azul aparece distinta y acciones como saludar/comer no se siguen bien. **No basta** para personajes fijos.
-- Próximo: probar img2img desde imagen de referencia (fuerza ~0,5–0,6) y/o estilo más forzado («flat vector cartoon, thick outlines»), y medir de nuevo. IP-Adapter solo si hace falta.
+### Resultado spike 2 (consistencia, `docs/spike/bench_consistency.py`)
+- **A) Estilo forzado** («flat vector cartoon, thick black outlines…») solo txt2img, seed fija: estilo **consistente**, zorro reconocible, poses sí cambian (saluda, camina); la bufanda varía (una vez verde). ~42–55 s/imagen.
+- **B) img2img desde referencia** (strength 0,6, 4 pasos): identidad **casi idéntica**, pero la pose **no cambia** (ignora «dormir», «saludar»). ~52–64 s/imagen.
+- Conclusión: el estilo forzado resuelve el estilo; img2img fija la identidad pero congela la pose. Camino probable: img2img con strength alto (~0,8) o híbrido (A + ref de color/bufanda en el prompt: «teal blue scarf»), y fijar colores exactos en la ficha de personaje.
+- Siguiente (opcional): probar strength 0,75–0,85 e IP-Adapter. Ya es suficiente para arrancar el MVP con estilo forzado + ficha de personaje.
+
+- (Obsoleto) probar img2img desde imagen de referencia (fuerza ~0,5–0,6) y/o estilo más forzado («flat vector cartoon, thick outlines»), y medir de nuevo. IP-Adapter solo si hace falta.
 
 ## Fases
 0. Spike IA local (tiempo + calidad + consistencia).
