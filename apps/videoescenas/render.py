@@ -1,27 +1,24 @@
-"""Render: cada escena = imagen con zoom/paneo (Ken Burns) + voz, con fundido; luego se concatenan."""
+"""Render: cada escena = imagen animada (cámara + efecto + partículas, o paralaje 2.5D) + voz, con fundido; luego concat.
+
+Animaciones (todas locales y gratuitas, solo FFmpeg + numpy):
+- motion:    still | zoom_in | zoom_out | pan_right | pan_left | parallax_h | parallax_v (requiere mapa de profundidad)
+- effect:    none | breathe | sway | float | shake   (se suma al movimiento de cámara)
+- particles: none | snow | rain | stars | bubbles | fireflies   (capa superpuesta con mezcla "screen")
+"""
 from __future__ import annotations
 
 import subprocess
 from pathlib import Path
 
+import numpy as np
+
 FPS = 30
 SIZES = {"16:9": (1280, 720), "9:16": (720, 1280)}
-MOTIONS = ["zoom_in", "zoom_out", "pan_right", "pan_left"]
+MOTIONS = ["zoom_in", "zoom_out", "pan_right", "pan_left"]          # ciclo por defecto al crear escenas
+ALL_MOTIONS = ["still"] + MOTIONS + ["parallax_h", "parallax_v"]
+EFFECTS = ["none", "breathe", "sway", "float", "shake"]
+PARTICLES = ["none", "snow", "rain", "stars", "bubbles", "fireflies"]
 FADE = 0.3
-
-
-def _zoompan(motion: str, frames: int, w: int, h: int) -> str:
-    n = max(frames, 2)
-    cy = "y='ih/2-(ih/zoom/2)'"
-    if motion == "zoom_out":
-        z, x, y = f"z='1.15-0.15*on/{n}'", "x='iw/2-(iw/zoom/2)'", cy
-    elif motion == "pan_right":
-        z, x, y = "z='1.12'", f"x='(iw-iw/zoom)*on/{n}'", cy
-    elif motion == "pan_left":
-        z, x, y = "z='1.12'", f"x='(iw-iw/zoom)*(1-on/{n})'", cy
-    else:  # zoom_in
-        z, x, y = f"z='1+0.15*on/{n}'", "x='iw/2-(iw/zoom/2)'", cy
-    return f"zoompan={z}:{x}:{y}:d={n}:s={w}x{h}:fps={FPS}"
 
 
 def run(args: list[str]) -> None:
@@ -30,21 +27,206 @@ def run(args: list[str]) -> None:
         raise RuntimeError(r.stderr[-1500:])
 
 
-def render_clip(image: Path, voice: Path | None, dur: float, motion: str, aspect: str, out: Path) -> None:
+# ------------------------------------------------------------------ cámara + efecto (zoompan)
+def _camera(motion: str, n: int) -> tuple[str, str, str]:
+    cx, cy = "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
+    if motion == "zoom_out":
+        return f"1.15-0.15*on/{n}", cx, cy
+    if motion == "pan_right":
+        return "1.12", f"(iw-iw/zoom)*on/{n}", cy
+    if motion == "pan_left":
+        return "1.12", f"(iw-iw/zoom)*(1-on/{n})", cy
+    if motion == "still":
+        return "1", cx, cy
+    return f"1+0.15*on/{n}", cx, cy  # zoom_in
+
+
+def _effect(effect: str) -> tuple[str, str, str]:
+    """Términos (zoom, x, y) que se suman a la cámara."""
+    f = FPS
+    if effect == "breathe":
+        return f"0.022*sin(2*PI*on/{f * 3})", "0", "0"
+    if effect == "float":
+        return "0", "0", f"ih*0.014*sin(2*PI*on/{f * 3.5})"
+    if effect == "sway":
+        return "0", f"iw*0.010*sin(2*PI*on/{f * 4})", "0"
+    if effect == "shake":
+        return ("0", f"iw*0.004*(sin(2*PI*on/{f}*5.3)+0.6*sin(2*PI*on/{f}*9.1))",
+                f"ih*0.004*(sin(2*PI*on/{f}*6.7)+0.6*sin(2*PI*on/{f}*10.3))")
+    return "0", "0", "0"
+
+
+def _zoompan(motion: str, effect: str, frames: int, w: int, h: int) -> str:
+    n = max(frames, 2)
+    z0, x0, y0 = _camera(motion, n)
+    ze, xe, ye = _effect(effect)
+    bump = 0.07 if effect != "none" else 0     # margen para que el efecto no muestre bordes
+    return f"zoompan=z='({z0})+{bump}+({ze})':x='({x0})+({xe})':y='({y0})+({ye})':d={n}:s={w}x{h}:fps={FPS}"
+
+
+# ------------------------------------------------------------------ utilidades raw
+def _raw(args: list[str], w: int, h: int, ch: int) -> np.ndarray:
+    r = subprocess.run(args, capture_output=True)
+    if r.returncode != 0 or not r.stdout:
+        raise RuntimeError(r.stderr.decode(errors="replace")[-800:])
+    return np.frombuffer(r.stdout, np.uint8).reshape(h, w, ch)
+
+
+def _load(path: Path, w: int, h: int, gray: bool = False, extra: str = "") -> np.ndarray:
+    vf = f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}{extra}"
+    return _raw(["ffmpeg", "-v", "error", "-i", str(path), "-vf", vf, "-frames:v", "1", "-f", "rawvideo",
+                 "-pix_fmt", "gray" if gray else "rgb24", "-"], w, h, 1 if gray else 3)
+
+
+def _encode(frames, w: int, h: int, out: Path, crf: int = 16) -> None:
+    p = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
+                          "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf),
+                          "-pix_fmt", "yuv420p", str(out)], stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for fr in frames:
+            p.stdin.write(np.ascontiguousarray(fr).tobytes())  # type: ignore[union-attr]
+    finally:
+        p.stdin.close()  # type: ignore[union-attr]
+    err = p.stderr.read().decode(errors="replace")  # type: ignore[union-attr]
+    if p.wait() != 0:
+        raise RuntimeError(err[-800:])
+
+
+# ------------------------------------------------------------------ partículas
+def _sprite(r: float, ring: bool = False) -> np.ndarray:
+    n = int(r * 2 + 3)
+    y, x = np.mgrid[:n, :n] - (n - 1) / 2
+    d = np.sqrt(x * x + y * y)
+    if ring:
+        a = np.clip(1 - np.abs(d - r * 0.85) / max(r * 0.18, 1.0), 0, 1) * 0.9 + (d < r) * 0.07
+    else:
+        a = np.clip(1 - d / r, 0, 1) ** 1.5
+    return a.astype(np.float32)
+
+
+def _stamp(frame: np.ndarray, spr: np.ndarray, x: float, y: float, color, alpha: float = 1.0) -> None:
+    n = spr.shape[0]
+    h, w = frame.shape[:2]
+    x0, y0 = int(x - n / 2), int(y - n / 2)
+    dx0, dy0, dx1, dy1 = max(x0, 0), max(y0, 0), min(x0 + n, w), min(y0 + n, h)
+    if dx1 <= dx0 or dy1 <= dy0:
+        return
+    sub = spr[dy0 - y0:dy1 - y0, dx0 - x0:dx1 - x0]
+    frame[dy0:dy1, dx0:dx1] += sub[..., None] * (np.asarray(color, np.float32) * alpha)
+
+
+def particle_frames(kind: str, w: int, h: int, n_frames: int, seed: int = 1):
+    """Genera fotogramas RGB uint8 sobre negro (se mezclan con 'screen')."""
+    rng = np.random.default_rng(seed)
+    s = min(w, h) / 720
+    cache: dict = {}
+
+    def spr(r: float, ring: bool = False) -> np.ndarray:
+        k = (int(r * 2), ring)
+        if k not in cache:
+            cache[k] = _sprite(max(r, 1.2), ring)
+        return cache[k]
+
+    N = {"snow": 90, "rain": 160, "stars": 60, "bubbles": 25, "fireflies": 30}[kind]
+    x0 = rng.uniform(0, w, N)
+    y0 = rng.uniform(0, h * (0.75 if kind == "stars" else 1.0), N)
+    ph = rng.uniform(0, 6.28, (3, N))
+    r = {"snow": rng.uniform(2, 5, N), "stars": rng.uniform(2, 4.5, N), "bubbles": rng.uniform(8, 30, N),
+         "fireflies": rng.uniform(6, 11, N), "rain": np.full(N, 1.3)}[kind] * s
+    vy = {"snow": rng.uniform(40, 110, N), "rain": rng.uniform(700, 1000, N),
+          "bubbles": -rng.uniform(30, 90, N)}.get(kind, np.zeros(N)) * s
+    for i in range(n_frames):
+        t = i / FPS
+        fr = np.zeros((h, w, 3), np.float32)
+        for k in range(N):
+            if kind == "snow":
+                _stamp(fr, spr(r[k]), (x0[k] + 25 * s * np.sin(t * 0.8 + ph[0, k])) % w, (y0[k] + vy[k] * t) % h, (1, 1, 1), 0.9)
+            elif kind == "rain":
+                x, y = (x0[k] - 120 * s * t) % w, (y0[k] + vy[k] * t) % h
+                for j in range(0, int(22 * s), 2):
+                    _stamp(fr, spr(r[k]), x + 0.17 * j, y - j, (0.7, 0.8, 1.0), 0.55 * (1 - j / (22 * s)))
+            elif kind == "stars":
+                a = 0.35 + 0.65 * (0.5 + 0.5 * np.sin(t * (1.5 + ph[1, k] / 3) + ph[0, k]))
+                _stamp(fr, spr(r[k]), x0[k], y0[k], (1, 1, 0.8), a)
+            elif kind == "bubbles":
+                _stamp(fr, spr(r[k], True), x0[k] + 20 * s * np.sin(t * 1.2 + ph[0, k]), (y0[k] + vy[k] * t) % h,
+                       (0.7, 0.9, 1.0), 0.8)
+            else:  # fireflies
+                x = x0[k] + 60 * s * np.sin(t * 0.5 + ph[0, k]) + 30 * s * np.sin(t * 1.3 + ph[1, k])
+                y = y0[k] + 40 * s * np.sin(t * 0.6 + ph[1, k]) + 25 * s * np.sin(t * 1.1 + ph[2, k])
+                _stamp(fr, spr(r[k]), x, y, (1, 0.95, 0.4), 0.2 + 0.8 * (0.5 + 0.5 * np.sin(t * 1.5 + ph[2, k])))
+        yield np.clip(fr * 255, 0, 255).astype(np.uint8)
+
+
+# ------------------------------------------------------------------ paralaje 2.5D
+def parallax_frames(image: Path, depth: Path, w: int, h: int, n_frames: int, vertical: bool):
+    """Desplaza cada píxel según su profundidad (cerca se mueve más) con una órbita suave de cámara."""
+    z = 1.10
+    W, H = int(w * z) // 2 * 2, int(h * z) // 2 * 2
+    img = _load(image, W, H)
+    d = _load(depth, W, H, gray=True, extra=",gblur=sigma=3")[..., 0].astype(np.float32)
+    d = (d - d.min()) / max(float(d.max() - d.min()), 1.0)
+    k = (d - 0.35)                                   # plano de referencia ≈ fondo lejano
+    amp = (0.030 * (h if vertical else w))           # píxeles de desplazamiento máximo (cerca)
+    X, Y = np.meshgrid(np.arange(W), np.arange(H))
+    ox, oy = (W - w) // 2, (H - h) // 2
+    for i in range(n_frames):
+        off = amp * np.sin(2 * np.pi * (i / FPS) / 5.0) * k
+        if vertical:
+            fr = img[np.clip((Y + off).astype(np.int32), 0, H - 1), X]
+        else:
+            fr = img[Y, np.clip((X + off).astype(np.int32), 0, W - 1)]
+        yield fr[oy:oy + h, ox:ox + w]
+
+
+# ------------------------------------------------------------------ clip
+def render_clip(image: Path, voice: Path | None, dur: float, motion: str, aspect: str, out: Path,
+                effect: str = "none", particles: str = "none", depth: Path | None = None) -> None:
     w, h = SIZES.get(aspect, SIZES["16:9"])
     frames = round(dur * FPS)
-    vf = (f"scale={w*2}:{h*2}:force_original_aspect_ratio=increase,crop={w*2}:{h*2},"
-          f"{_zoompan(motion, frames, w, h)},"
-          f"fade=t=in:st=0:d={FADE},fade=t=out:st={max(dur - FADE, 0):.3f}:d={FADE},format=yuv420p")
-    args = ["ffmpeg", "-y", "-nostdin", "-loop", "1", "-framerate", str(FPS), "-i", str(image)]
+    tmp: list[Path] = []
+    args = ["ffmpeg", "-y", "-nostdin"]
+    parallax = motion.startswith("parallax")
+    if parallax:
+        if not depth or not depth.exists():
+            raise RuntimeError("Falta el mapa de profundidad para el paralaje")
+        base = out.with_name("base.mp4")
+        _encode(parallax_frames(image, depth, w, h, frames, motion == "parallax_v"), w, h, base)
+        tmp.append(base)
+        args += ["-i", str(base)]
+        chain = "[0:v]null[m]"
+    else:
+        args += ["-loop", "1", "-framerate", str(FPS), "-i", str(image)]
+        chain = (f"[0:v]scale={w*2}:{h*2}:force_original_aspect_ratio=increase,crop={w*2}:{h*2},"
+                 f"{_zoompan(motion, effect, frames, w, h)}")
+        if effect == "sway":  # leve rotación; el escalado posterior recorta las esquinas
+            chain += (f",rotate=a='0.02*sin(2*PI*t/4)':ow=iw:oh=ih:c=black,"
+                      f"scale={int(w*1.05)//2*2}:{int(h*1.05)//2*2},crop={w}:{h}")
+        chain += "[m]"
+    idx = 1
+    if particles != "none":
+        pv = out.with_name("particles.mp4")
+        _encode(particle_frames(particles, w, h, frames, seed=7), w, h, pv, crf=14)
+        tmp.append(pv)
+        args += ["-i", str(pv)]
+        chain += f";[m]format=gbrp[m1];[{idx}:v]format=gbrp[pp];[m1][pp]blend=all_mode=screen:shortest=1[m2]"
+        idx += 1
+    else:
+        chain += ";[m]null[m2]"
+    chain += (f";[m2]fade=t=in:st=0:d={FADE},fade=t=out:st={max(dur - FADE, 0):.3f}:d={FADE},format=yuv420p[v]")
     if voice and voice.exists():
         args += ["-i", str(voice)]
     else:
         args += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono"]
     # apad rellena de silencio; -t limita la duración total de la escena
-    args += ["-t", f"{dur:.3f}", "-vf", vf, "-af", "apad,aresample=44100", "-ac", "2",
-             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "160k", str(out)]
-    run(args)
+    args += ["-t", f"{dur:.3f}", "-filter_complex", chain, "-map", "[v]", "-map", f"{idx}:a", "-af", "apad,aresample=44100",
+             "-ac", "2", "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac",
+             "-b:a", "160k", str(out)]
+    try:
+        run(args)
+    finally:
+        for t in tmp:
+            t.unlink(missing_ok=True)
 
 
 def concat(clips: list[Path], out: Path) -> None:

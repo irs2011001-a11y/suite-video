@@ -117,7 +117,9 @@ const T = {
     voiceAll:'Generar voces', render:'Renderizar video', outH:'Video final', dl:'Descargar MP4',
     text:'Narración', prompt:'Prompt de imagen (inglés)', dur:'Duración (s, 0 = según voz)', motion:'Movimiento',
     genImg:'Generar imagen', upImg:'Subir imagen', genVoice:'Generar voz', noImg:'Sin imagen', stale:'⚠ voz desactualizada',
-    mv:{zoom_in:'Acercar',zoom_out:'Alejar',pan_right:'Paneo →',pan_left:'Paneo ←'},
+    mv:{still:'Quieta',zoom_in:'Acercar',zoom_out:'Alejar',pan_right:'Paneo →',pan_left:'Paneo ←',parallax_h:'Paralaje 3D ↔ (IA)',parallax_v:'Paralaje 3D ↕ (IA)'},
+    fxL:'Efecto de movimiento', ptL:'Partículas', fx:{none:'Ninguno',breathe:'Respirar',sway:'Balanceo',float:'Flotar',shake:'Temblor suave'},
+    pt:{none:'Ninguna',snow:'Nieve',rain:'Lluvia',stars:'Estrellas',bubbles:'Burbujas',fireflies:'Luciérnagas'},
     confirmDel:'¿Eliminar este proyecto?', confirmGen:'Esto reemplaza las escenas actuales. ¿Continuar?', newTitle:'Nuevo video',
     ollamaOn:'Ollama: disponible', ollamaOff:'Ollama: no instalado (modo por reglas)', imgOn:'Imágenes IA: listas', imgOff:'Imágenes IA: no instaladas (sube las tuyas)', voiceE:'Voz: Windows SAPI' },
   en: { back:'← Suite Video', newP:'+ New project', delP:'Delete', cfg:'Project', title:'Title', aspect:'Format',
@@ -129,7 +131,9 @@ const T = {
     voiceAll:'Generate voices', render:'Render video', outH:'Final video', dl:'Download MP4',
     text:'Narration', prompt:'Image prompt (English)', dur:'Duration (s, 0 = by voice)', motion:'Motion',
     genImg:'Generate image', upImg:'Upload image', genVoice:'Generate voice', noImg:'No image', stale:'⚠ voice out of date',
-    mv:{zoom_in:'Zoom in',zoom_out:'Zoom out',pan_right:'Pan →',pan_left:'Pan ←'},
+    mv:{still:'Still',zoom_in:'Zoom in',zoom_out:'Zoom out',pan_right:'Pan →',pan_left:'Pan ←',parallax_h:'3D parallax ↔ (AI)',parallax_v:'3D parallax ↕ (AI)'},
+    fxL:'Motion effect', ptL:'Particles', fx:{none:'None',breathe:'Breathe',sway:'Sway',float:'Float',shake:'Soft shake'},
+    pt:{none:'None',snow:'Snow',rain:'Rain',stars:'Stars',bubbles:'Bubbles',fireflies:'Fireflies'},
     confirmDel:'Delete this project?', confirmGen:'This replaces the current scenes. Continue?', newTitle:'New video',
     ollamaOn:'Ollama: available', ollamaOff:'Ollama: not installed (rules mode)', imgOn:'AI images: ready', imgOff:'AI images: not installed (upload yours)', voiceE:'Voice: Windows SAPI' }
 };
@@ -187,6 +191,10 @@ function renderScenes() {
         <div><label>${t('dur')}</label><input data-f="duration" type="number" min="0" step="0.5" value="${s.duration || 0}"></div>
         <div><label>${t('motion')}</label><select data-f="motion">${Object.entries(T[ui].mv).map(([k, n]) => `<option value="${k}" ${k === s.motion ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       </div>
+      <div class="row">
+        <div><label>${t('fxL')}</label><select data-f="effect">${Object.entries(T[ui].fx).map(([k, n]) => `<option value="${k}" ${k === (s.effect || 'none') ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+        <div><label>${t('ptL')}</label><select data-f="particles">${Object.entries(T[ui].pt).map(([k, n]) => `<option value="${k}" ${k === (s.particles || 'none') ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+      </div>
       <div class="acts"><button data-a="voice" ${busy ? 'disabled' : ''}>${t('genVoice')}</button>
         ${s.voice && s.voice_text !== s.text ? `<span class="err">${t('stale')}</span>` : ''}</div>
       ${s.voice ? `<audio controls src="${API}/projects/${P.id}/files/${s.voice}?r=${s.voice_rev}"></audio>` : ''}
@@ -206,7 +214,7 @@ function scheduleSave() { clearTimeout(saveT); saveT = setTimeout(save, 600); }
 async function save() {
   clearTimeout(saveT); if (!P) return; collect();
   const body = { title:P.title, aspect:P.aspect, lang:P.lang, seed:P.seed, character:P.character, style:P.style, script:P.script,
-    scenes:P.scenes.map(s => ({ id:s.id, text:s.text, image_prompt:s.image_prompt, duration:s.duration, motion:s.motion })) };
+    scenes:P.scenes.map(s => ({ id:s.id, text:s.text, image_prompt:s.image_prompt, duration:s.duration, motion:s.motion, effect:s.effect, particles:s.particles })) };
   const upd = await j(`/projects/${P.id}`, { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
   const o = $('projSel').selectedOptions[0]; if (o) o.textContent = `${upd.title} (${upd.scenes.length})`;
 }
@@ -247,7 +255,7 @@ $('scenes').addEventListener('click', async e => {
 });
 ['title','aspect','lang','seed','charName','charDesc','style','script'].forEach(id => $(id).addEventListener('input', scheduleSave));
 $('aspect').addEventListener('change', () => { collect(); renderScenes(); save(); });
-$('addS').onclick = () => { collect(); P.scenes.push({ id:'new' + Math.random().toString(36).slice(2, 8), text:'', image_prompt:'', duration:0, motion:'zoom_in', image:null, image_rev:0, voice:null, voice_rev:0, voice_text:'' }); renderScenes(); save().then(reload); };
+$('addS').onclick = () => { collect(); P.scenes.push({ id:'new' + Math.random().toString(36).slice(2, 8), text:'', image_prompt:'', duration:0, motion:'zoom_in', effect:'none', particles:'none', image:null, image_rev:0, voice:null, voice_rev:0, voice_text:'' }); renderScenes(); save().then(reload); };
 $('genScenes').onclick = () => { if (P.scenes.length && !confirm(t('confirmGen'))) return;
   run(() => post(`/projects/${P.id}/scenes/generate`, { mode:$('mode').value, text:$('script').value, count:+$('count').value || 8 })); };
 $('imgMiss').onclick = () => run(() => post(`/projects/${P.id}/images`, { only_missing:true }));

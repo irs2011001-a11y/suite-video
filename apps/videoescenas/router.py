@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from core import common
 
-from . import images, render, scripts, voice
+from . import depth, images, render, scripts, voice
 
 APP_ID = "videoescenas"
 router = APIRouter(prefix=f"/api/{APP_ID}")
@@ -44,7 +44,7 @@ def save(pid: str, p: dict) -> None:
 
 def new_scene(text: str = "", image_prompt: str = "") -> dict:
     return {"id": uuid.uuid4().hex[:8], "text": text, "image_prompt": image_prompt, "duration": 0,
-            "motion": "zoom_in", "image": None, "image_rev": 0, "voice": None, "voice_rev": 0,
+            "motion": "zoom_in", "effect": "none", "particles": "none", "image": None, "image_rev": 0, "voice": None, "voice_rev": 0,
             "voice_text": "", "voice_dur": 0}
 
 
@@ -56,7 +56,7 @@ def motion_for(i: int) -> str:
 def engines():
     models = scripts.ollama_models()
     return {"ollama": {"available": models is not None, "models": models or []},
-            "images": {"available": images.available()}, "voice": {"available": True, "engine": "Windows SAPI"}}
+            "images": {"available": images.available()}, "depth": {"available": images.available()}, "voice": {"available": True, "engine": "Windows SAPI"}}
 
 
 @router.get("/projects")
@@ -107,7 +107,9 @@ def put_project(pid: str, body: dict = Body(...)):
             base = old.get(s.get("id")) or new_scene()
             base = {**base, "text": str(s.get("text", "")), "image_prompt": str(s.get("image_prompt", "")),
                     "duration": float(s.get("duration") or 0),
-                    "motion": s.get("motion") if s.get("motion") in render.MOTIONS else base["motion"]}
+                    "motion": s.get("motion") if s.get("motion") in render.ALL_MOTIONS else base["motion"],
+                    "effect": s.get("effect") if s.get("effect") in render.EFFECTS else "none",
+                    "particles": s.get("particles") if s.get("particles") in render.PARTICLES else "none"}
             scenes.append(base)
         for gone in set(old) - {s["id"] for s in scenes}:
             shutil.rmtree(PROJECTS / pid / "scenes" / gone, ignore_errors=True)
@@ -282,14 +284,22 @@ def render_project(pid: str):
 
     def task(progress):
         d = PROJECTS / pid
+        # mapas de profundidad para escenas con paralaje (una sola vez por imagen)
+        need = [s for s in scenes if s["motion"].startswith("parallax")
+                and not (d / "scenes" / s["id"] / f"depth_{s['image_rev']}.png").exists()]
+        if need:
+            progress("Calculando profundidad (paralaje)…", 0.02)
+            depth.generate([{"image": d / s["image"], "out": d / "scenes" / s["id"] / f"depth_{s['image_rev']}.png"}
+                            for s in need], lambda k, n: progress(f"Profundidad {k}/{n}", 0.02 + 0.1 * k / n))
         clips = []
         for i, s in enumerate(scenes):
-            progress(f"Renderizando escena {i + 1}/{len(scenes)}", 0.02 + 0.9 * i / len(scenes))
-            vdur = s.get("voice_dur") or 0 if s.get("voice") else 0
+            progress(f"Renderizando escena {i + 1}/{len(scenes)}", 0.12 + 0.8 * i / len(scenes))
+            vdur = (s.get("voice_dur") or 0) if s.get("voice") else 0
             dur = s["duration"] or max(vdur + PAD, MIN_DUR)
             clip = d / "scenes" / s["id"] / "clip.mp4"
-            render.render_clip(d / s["image"], d / s["voice"] if s.get("voice") else None, dur,
-                               s["motion"], p["aspect"], clip)
+            render.render_clip(d / s["image"], d / s["voice"] if s.get("voice") else None, dur, s["motion"],
+                               p["aspect"], clip, effect=s.get("effect", "none"), particles=s.get("particles", "none"),
+                               depth=d / "scenes" / s["id"] / f"depth_{s['image_rev']}.png")
             clips.append(clip)
         progress("Uniendo escenas…", 0.95)
         render.concat(clips, d / "output.mp4")
