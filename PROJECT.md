@@ -16,6 +16,7 @@
 - `apps/subtitulos`: faster-whisper (CPU, int8, modelo `small` por defecto) → segmentos con palabras; Argos Translate **1.9.6** (offline; stanza parcheado en `translate.py`); ASS `regular|karaoke|tiktok|kids` + SRT; render FFmpeg al tamaño original.
 - `apps/reencuadre`: `frame.py` (filtros FFmpeg crop con desplazamiento x/y, pad, blur; salida 16:9/9:16/1:1/original) + `router.py` (upload → preview PNG → render async → output). Probada con video sintético 1280x720 → 1080x1920.
 - Ideas pendientes de Reencuadre: presets por plataforma, seguimiento de personaje (ver `docs/reencuadre-notas.md`).
+- `apps/videoescenas` (PLANEADA, sin código): guion/idea → escenas → imagen IA con personajes consistentes + voz local → video. Diseño y fases en `docs/videoescenas-diseno.md`. Siguiente paso: fase 0 (spike de velocidad de IA local de imágenes en CPU).
 
 ## Nueva app
 1. Crear `apps/<id>/` con `__init__.py`, `app.json` (`name`, `description`, `icon`), `router.py` (`router = APIRouter(prefix="/api/<id>")`), `static/index.html`.
