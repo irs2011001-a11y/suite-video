@@ -6,267 +6,63 @@
 <title>Videoescenas — Suite Video</title>
 <link rel="icon" type="image/png" href="/favicon.png">
 <style>
-  :root { --bg:#14161c; --card:#1e212b; --line:#2e3340; --txt:#e8eaf0; --mut:#9aa1b2; --acc:#ffb703; --ok:#4cc38a; --err:#ff6b6b; }
+  :root { --bg:#14161c; --card:#1e212b; --line:#2e3340; --txt:#e8eaf0; --mut:#9aa1b2; --acc:#ffb703; }
   * { box-sizing:border-box; }
   body { margin:0; font:14px/1.45 system-ui,Segoe UI,sans-serif; background:var(--bg); color:var(--txt); }
-  header { display:flex; align-items:center; gap:16px; padding:14px 24px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:5; }
+  header { display:flex; align-items:center; gap:16px; padding:14px 24px; border-bottom:1px solid var(--line); }
   header a { color:var(--mut); text-decoration:none; } header a:hover { color:var(--acc); }
   header h1 { margin:0; font-size:18px; flex:1; } header h1 span { color:var(--acc); }
-  main { max-width:1100px; margin:0 auto; padding:18px 24px 80px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:14px; }
-  .card h2 { margin:0 0 10px; font-size:15px; }
-  label { display:block; color:var(--mut); font-size:12px; margin:8px 0 3px; }
-  input, select, textarea { width:100%; background:#14161c; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:7px 9px; font:inherit; }
-  textarea { resize:vertical; min-height:60px; }
-  .row { display:flex; gap:10px; flex-wrap:wrap; } .row > * { flex:1; min-width:140px; }
-  button { background:#2a2f3d; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:7px 12px; font:inherit; cursor:pointer; }
-  button:hover:not(:disabled) { border-color:var(--acc); } button:disabled { opacity:.45; cursor:default; }
-  button.pri { background:var(--acc); color:#1a1a1a; border-color:var(--acc); font-weight:600; }
-  .bar { height:8px; background:#14161c; border-radius:6px; overflow:hidden; margin-top:8px; } .bar > div { height:100%; width:0; background:var(--acc); transition:width .3s; }
-  .hint { color:var(--mut); font-size:12px; } .err { color:var(--err); } .ok { color:var(--ok); }
-  .scene { display:grid; grid-template-columns:200px 1fr; gap:14px; }
-  .thumb { background:#0e1014; border:1px dashed var(--line); border-radius:8px; display:flex; align-items:center; justify-content:center; color:var(--mut); font-size:12px; overflow:hidden; aspect-ratio:16/9; }
-  .thumb.v { aspect-ratio:9/16; max-height:300px; } .thumb img { width:100%; height:100%; object-fit:cover; }
-  .acts { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; } .acts button { padding:5px 9px; font-size:12px; }
-  audio { height:30px; width:100%; margin-top:6px; }
-  .top { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-  video { width:100%; max-height:70vh; border-radius:10px; background:#000; }
-  .n { color:var(--acc); font-weight:700; }
-  @media (max-width:700px) { .scene { grid-template-columns:1fr; } }
+  select { background:#14161c; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:6px 8px; font:inherit; }
+  main { max-width:900px; margin:0 auto; padding:28px 24px 80px; }
+  .modes { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .mode { display:block; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:22px; color:var(--txt); text-decoration:none; }
+  .mode:hover { border-color:var(--acc); }
+  .mode .ic { font-size:34px; } .mode h2 { margin:8px 0 6px; font-size:18px; } .mode p { margin:0; color:var(--mut); }
+  h3 { margin:30px 0 10px; font-size:14px; color:var(--mut); font-weight:600; }
+  .proj { display:flex; align-items:center; gap:10px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; margin-bottom:8px; }
+  .proj b { flex:1; } .proj a { color:var(--acc); text-decoration:none; font-size:13px; }
+  .hint { color:var(--mut); font-size:12px; }
+  @media (max-width:640px) { .modes { grid-template-columns:1fr; } }
 </style>
 </head>
 <body>
 <header>
   <a href="/" data-i="back">← Suite Video</a>
   <h1>🎞️ Video<span>escenas</span></h1>
-  <select id="uiLang" style="width:auto"><option value="es">ES</option><option value="en">EN</option></select>
+  <select id="uiLang"><option value="es">ES</option><option value="en">EN</option></select>
 </header>
 <main>
-  <div class="card">
-    <div class="top">
-      <select id="projSel" style="flex:1;min-width:200px"></select>
-      <button id="newP" data-i="newP">+ Nuevo proyecto</button>
-      <button id="delP" data-i="delP">Eliminar</button>
-    </div>
-    <div class="hint" id="engines" style="margin-top:8px"></div>
+  <div class="modes">
+    <a class="mode" href="guia.html"><div class="ic">🧭</div><h2 data-i="gT">Guía</h2><p data-i="gD"></p></a>
+    <a class="mode" href="studio.html"><div class="ic">🎬</div><h2 data-i="sT">Studio</h2><p data-i="sD"></p></a>
   </div>
-
-  <div id="work" hidden>
-    <div class="card">
-      <h2 data-i="cfg">Proyecto</h2>
-      <div class="row">
-        <div><label data-i="title">Título</label><input id="title"></div>
-        <div><label data-i="aspect">Formato</label><select id="aspect"><option>16:9</option><option>9:16</option></select></div>
-        <div><label data-i="lang">Idioma de la narración</label><select id="lang"><option value="es">Español</option><option value="en">English</option></select></div>
-        <div><label data-i="seed">Semilla (consistencia)</label><input id="seed" type="number"></div>
-      </div>
-      <div class="row">
-        <div><label data-i="charName">Personaje principal (nombre)</label><input id="charName" placeholder="Luna"></div>
-        <div style="flex:3"><label data-i="charDesc">Descripción fija del personaje (en inglés, con colores exactos)</label>
-          <input id="charDesc" placeholder="Luna, a cute orange fox cub with big green eyes, wearing a teal blue scarf"></div>
-      </div>
-      <label data-i="style">Estilo visual (inglés)</label><input id="style">
-    </div>
-
-    <div class="card">
-      <h2 data-i="scriptH">Guion o idea</h2>
-      <textarea id="script" rows="6" data-ph="scriptPh"></textarea>
-      <div class="row" style="margin-top:8px;align-items:end">
-        <div><label data-i="mode">Modo</label><select id="mode">
-          <option value="rules" data-i="mRules">Dividir por reglas (sin IA)</option>
-          <option value="llm_script" data-i="mLlmS">Dividir con Ollama</option>
-          <option value="llm_idea" data-i="mLlmI">Crear guion desde una idea (Ollama)</option></select></div>
-        <div><label data-i="count">Nº de escenas (Ollama)</label><input id="count" type="number" value="8" min="2" max="40"></div>
-        <button class="pri" id="genScenes" data-i="genScenes">Crear escenas</button>
-      </div>
-      <div class="hint" data-i="scenesWarn" style="margin-top:6px"></div>
-    </div>
-
-    <div class="card">
-      <div class="top">
-        <h2 style="margin:0;flex:1"><span data-i="scenesH">Escenas</span> <span id="cnt" class="hint"></span></h2>
-        <button id="addS" data-i="addS">+ Escena</button>
-        <button id="imgMiss" data-i="imgMiss">Generar imágenes faltantes</button>
-        <button id="voiceAll" data-i="voiceAll">Generar voces</button>
-        <button id="render" class="pri" data-i="render">Renderizar video</button>
-      </div>
-      <div class="bar"><div id="bar"></div></div>
-      <div id="msg" class="hint" style="margin-top:4px"></div>
-    </div>
-
-    <div id="scenes"></div>
-
-    <div class="card" id="outCard" hidden>
-      <h2 data-i="outH">Video final</h2>
-      <video id="vid" controls></video>
-      <div style="margin-top:8px"><a id="dl" href="#" download data-i="dl">Descargar MP4</a></div>
-    </div>
-  </div>
+  <h3 data-i="recent">Proyectos recientes</h3>
+  <div id="list"></div>
+  <div class="hint" id="eng" style="margin-top:18px"></div>
 </main>
-
 <script>
 setInterval(() => fetch('/api/_ping').catch(() => {}), 5000);
 const API = '/api/videoescenas';
 const T = {
-  es: { back:'← Suite Video', newP:'+ Nuevo proyecto', delP:'Eliminar', cfg:'Proyecto', title:'Título', aspect:'Formato',
-    lang:'Idioma de la narración', seed:'Semilla (consistencia)', charName:'Personaje principal (nombre)',
-    charDesc:'Descripción fija del personaje (en inglés, con colores exactos)', style:'Estilo visual (inglés)',
-    scriptH:'Guion o idea', scriptPh:'Pega tu guion, o escribe de qué trata el video…', mode:'Modo', mRules:'Dividir por reglas (sin IA)',
-    mLlmS:'Dividir con Ollama', mLlmI:'Crear guion desde una idea (Ollama)', count:'Nº de escenas (Ollama)', genScenes:'Crear escenas',
-    scenesWarn:'Crear escenas reemplaza las escenas actuales.', scenesH:'Escenas', addS:'+ Escena', imgMiss:'Generar imágenes faltantes',
-    voiceAll:'Generar voces', render:'Renderizar video', outH:'Video final', dl:'Descargar MP4',
-    text:'Narración', prompt:'Prompt de imagen (inglés)', dur:'Duración (s, 0 = según voz)', motion:'Movimiento',
-    genImg:'Generar imagen', upImg:'Subir imagen', genVoice:'Generar voz', noImg:'Sin imagen', stale:'⚠ voz desactualizada',
-    mv:{still:'Quieta',zoom_in:'Acercar',zoom_out:'Alejar',pan_right:'Paneo →',pan_left:'Paneo ←',parallax_h:'Paralaje 3D ↔ (IA)',parallax_v:'Paralaje 3D ↕ (IA)',layers_hop:'Capas: personaje salta (IA)',layers_idle:'Capas: personaje respira (IA)'},
-    fxL:'Efecto de movimiento', ptL:'Partículas', fx:{none:'Ninguno',breathe:'Respirar',sway:'Balanceo',float:'Flotar',shake:'Temblor suave'},
-    pt:{none:'Ninguna',snow:'Nieve',rain:'Lluvia',stars:'Estrellas',bubbles:'Burbujas',fireflies:'Luciérnagas'},
-    confirmDel:'¿Eliminar este proyecto?', confirmGen:'Esto reemplaza las escenas actuales. ¿Continuar?', newTitle:'Nuevo video',
-    ollamaOn:'Ollama: disponible', ollamaOff:'Ollama: no instalado (modo por reglas)', imgOn:'Imágenes IA: listas', imgOff:'Imágenes IA: no instaladas (sube las tuyas)', voiceE:'Voz: Windows SAPI' },
-  en: { back:'← Suite Video', newP:'+ New project', delP:'Delete', cfg:'Project', title:'Title', aspect:'Format',
-    lang:'Narration language', seed:'Seed (consistency)', charName:'Main character (name)',
-    charDesc:'Fixed character description (English, exact colors)', style:'Visual style (English)',
-    scriptH:'Script or idea', scriptPh:'Paste your script, or describe what the video is about…', mode:'Mode', mRules:'Split by rules (no AI)',
-    mLlmS:'Split with Ollama', mLlmI:'Write script from an idea (Ollama)', count:'Scenes (Ollama)', genScenes:'Create scenes',
-    scenesWarn:'Creating scenes replaces the current scenes.', scenesH:'Scenes', addS:'+ Scene', imgMiss:'Generate missing images',
-    voiceAll:'Generate voices', render:'Render video', outH:'Final video', dl:'Download MP4',
-    text:'Narration', prompt:'Image prompt (English)', dur:'Duration (s, 0 = by voice)', motion:'Motion',
-    genImg:'Generate image', upImg:'Upload image', genVoice:'Generate voice', noImg:'No image', stale:'⚠ voice out of date',
-    mv:{still:'Still',zoom_in:'Zoom in',zoom_out:'Zoom out',pan_right:'Pan →',pan_left:'Pan ←',parallax_h:'3D parallax ↔ (AI)',parallax_v:'3D parallax ↕ (AI)',layers_hop:'Layers: character hops (AI)',layers_idle:'Layers: character breathes (AI)'},
-    fxL:'Motion effect', ptL:'Particles', fx:{none:'None',breathe:'Breathe',sway:'Sway',float:'Float',shake:'Soft shake'},
-    pt:{none:'None',snow:'Snow',rain:'Rain',stars:'Stars',bubbles:'Bubbles',fireflies:'Fireflies'},
-    confirmDel:'Delete this project?', confirmGen:'This replaces the current scenes. Continue?', newTitle:'New video',
-    ollamaOn:'Ollama: available', ollamaOff:'Ollama: not installed (rules mode)', imgOn:'AI images: ready', imgOff:'AI images: not installed (upload yours)', voiceE:'Voice: Windows SAPI' }
+  es: { back:'← Suite Video', gT:'Guía', gD:'Paso a paso: idea o guion → personajes → escenas → voz y música → video. Ideal para empezar.',
+    sT:'Studio', sD:'Editor de escenas: control fino de cada escena (movimiento, efectos, partículas, capas).',
+    recent:'Proyectos recientes', inG:'Abrir en Guía', inS:'Abrir en Studio', none:'Aún no hay proyectos.', sc:'escenas' },
+  en: { back:'← Suite Video', gT:'Guide', gD:'Step by step: idea or script → characters → scenes → voice & music → video. Best to start.',
+    sT:'Studio', sD:'Scene editor: fine control of each scene (motion, effects, particles, layers).',
+    recent:'Recent projects', inG:'Open in Guide', inS:'Open in Studio', none:'No projects yet.', sc:'scenes' }
 };
-let ui = localStorage.getItem('ve_ui') || 'es', eng = null, P = null, busy = false, saveT = null;
-const $ = id => document.getElementById(id), t = k => T[ui][k] ?? k;
+let ui = localStorage.getItem('ve_ui') || 'es', list = [], eng = null;
+const $ = id => document.getElementById(id), t = k => T[ui][k];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const j = async (u, o) => { const r = await fetch(API + u, o); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.detail || r.status); return d; };
-const post = (u, b) => j(u, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(b || {}) });
-
-function applyI18n() {
-  document.documentElement.lang = ui;
+function draw() {
+  document.documentElement.lang = ui; $('uiLang').value = ui;
   document.querySelectorAll('[data-i]').forEach(e => { e.textContent = t(e.dataset.i); });
-  document.querySelectorAll('[data-ph]').forEach(e => { e.placeholder = t(e.dataset.ph); });
-  $('uiLang').value = ui;
-  if (eng) $('engines').textContent = [eng.ollama.available ? t('ollamaOn') : t('ollamaOff'), eng.images.available ? t('imgOn') : t('imgOff'), t('voiceE')].join('  ·  ');
-  if (P) renderScenes();
+  $('list').innerHTML = list.length ? list.slice(0, 12).map(p => `<div class="proj"><b>${esc(p.title)}</b><span class="hint">${p.scenes} ${t('sc')}</span>
+    <a href="guia.html?p=${p.id}">${t('inG')}</a><a href="studio.html?p=${p.id}">${t('inS')}</a></div>`).join('') : `<div class="hint">${t('none')}</div>`;
+  if (eng) $('eng').textContent = `Voz: ${eng.voice.engine} · ${eng.images.available ? 'IA de imágenes: lista' : 'IA de imágenes: no instalada'} · Ollama: ${eng.ollama.available ? 'sí' : 'no'}`;
 }
-
-async function loadProjects(selectId) {
-  const list = await j('/projects');
-  $('projSel').innerHTML = list.map(p => `<option value="${p.id}">${esc(p.title)} (${p.scenes})</option>`).join('');
-  if (!list.length) { P = null; $('work').hidden = true; return; }
-  const id = selectId || $('projSel').value || list[0].id;
-  $('projSel').value = id; await openProject(id);
-}
-async function openProject(id) {
-  P = await j('/projects/' + id); $('work').hidden = false;
-  $('title').value = P.title; $('aspect').value = P.aspect; $('lang').value = P.lang; $('seed').value = P.seed;
-  $('charName').value = P.character.name; $('charDesc').value = P.character.description; $('style').value = P.style; $('script').value = P.script;
-  renderScenes(); showOutput();
-  const jb = await j(`/projects/${id}/job`); if (jb.stage === 'running') poll();
-}
-function showOutput() {
-  $('outCard').hidden = !P.has_output;
-  if (P.has_output) { const u = `${API}/projects/${P.id}/output?t=${Date.now()}`; $('vid').src = u; $('dl').href = u; }
-}
-function renderScenes() {
-  $('cnt').textContent = `(${P.scenes.length})`;
-  const v = P.aspect === '9:16' ? ' v' : '';
-  $('scenes').innerHTML = P.scenes.map((s, i) => `
-  <div class="card scene" data-id="${s.id}">
-    <div>
-      <div class="thumb${v}">${s.image ? `<img src="${API}/projects/${P.id}/files/${s.image}?r=${s.image_rev}">` : t('noImg')}</div>
-      <div class="acts">
-        <button data-a="img" ${busy ? 'disabled' : ''}>${t('genImg')}</button>
-        <button data-a="up" ${busy ? 'disabled' : ''}>${t('upImg')}</button>
-      </div>
-    </div>
-    <div>
-      <div class="top"><span class="n">${i + 1}</span><span style="flex:1"></span>
-        <button data-a="mvu" ${i === 0 ? 'disabled' : ''}>↑</button><button data-a="mvd" ${i === P.scenes.length - 1 ? 'disabled' : ''}>↓</button><button data-a="del">✕</button></div>
-      <label>${t('text')}</label><textarea data-f="text" rows="3">${esc(s.text)}</textarea>
-      <label>${t('prompt')}</label><textarea data-f="image_prompt" rows="2">${esc(s.image_prompt)}</textarea>
-      <div class="row">
-        <div><label>${t('dur')}</label><input data-f="duration" type="number" min="0" step="0.5" value="${s.duration || 0}"></div>
-        <div><label>${t('motion')}</label><select data-f="motion">${Object.entries(T[ui].mv).map(([k, n]) => `<option value="${k}" ${k === s.motion ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-      </div>
-      <div class="row">
-        <div><label>${t('fxL')}</label><select data-f="effect">${Object.entries(T[ui].fx).map(([k, n]) => `<option value="${k}" ${k === (s.effect || 'none') ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-        <div><label>${t('ptL')}</label><select data-f="particles">${Object.entries(T[ui].pt).map(([k, n]) => `<option value="${k}" ${k === (s.particles || 'none') ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-      </div>
-      <div class="acts"><button data-a="voice" ${busy ? 'disabled' : ''}>${t('genVoice')}</button>
-        ${s.voice && s.voice_text !== s.text ? `<span class="err">${t('stale')}</span>` : ''}</div>
-      ${s.voice ? `<audio controls src="${API}/projects/${P.id}/files/${s.voice}?r=${s.voice_rev}"></audio>` : ''}
-    </div>
-  </div>`).join('');
-}
-
-function collect() {
-  P.title = $('title').value; P.aspect = $('aspect').value; P.lang = $('lang').value; P.seed = +$('seed').value || 42;
-  P.character = { name: $('charName').value, description: $('charDesc').value }; P.style = $('style').value; P.script = $('script').value;
-  document.querySelectorAll('.scene').forEach(el => {
-    const s = P.scenes.find(x => x.id === el.dataset.id); if (!s) return;
-    el.querySelectorAll('[data-f]').forEach(f => { s[f.dataset.f] = f.dataset.f === 'duration' ? (+f.value || 0) : f.value; });
-  });
-}
-function scheduleSave() { clearTimeout(saveT); saveT = setTimeout(save, 600); }
-async function save() {
-  clearTimeout(saveT); if (!P) return; collect();
-  const body = { title:P.title, aspect:P.aspect, lang:P.lang, seed:P.seed, character:P.character, style:P.style, script:P.script,
-    scenes:P.scenes.map(s => ({ id:s.id, text:s.text, image_prompt:s.image_prompt, duration:s.duration, motion:s.motion, effect:s.effect, particles:s.particles })) };
-  const upd = await j(`/projects/${P.id}`, { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
-  const o = $('projSel').selectedOptions[0]; if (o) o.textContent = `${upd.title} (${upd.scenes.length})`;
-}
-async function reload() { P = await j('/projects/' + P.id); renderScenes(); showOutput(); }
-
-async function poll() {
-  busy = true; setBtns(); renderScenes();
-  while (true) {
-    const jb = await j(`/projects/${P.id}/job`);
-    $('bar').style.width = (jb.progress * 100) + '%';
-    $('msg').className = 'hint' + (jb.stage === 'error' ? ' err' : ''); $('msg').textContent = jb.error || jb.message;
-    if (jb.stage !== 'running') break;
-    await new Promise(r => setTimeout(r, 1500));
-  }
-  busy = false; setBtns(); await reload();
-}
-function setBtns() { ['genScenes', 'imgMiss', 'voiceAll', 'render'].forEach(id => { $(id).disabled = busy; }); }
-async function run(fn) {
-  try { await save(); await fn(); await poll(); } catch (e) { $('msg').className = 'hint err'; $('msg').textContent = e.message; }
-}
-
-$('scenes').addEventListener('input', scheduleSave);
-$('scenes').addEventListener('click', async e => {
-  const b = e.target.closest('button[data-a]'); if (!b) return;
-  const el = b.closest('.scene'), id = el.dataset.id, a = b.dataset.a, i = P.scenes.findIndex(s => s.id === id);
-  collect();
-  if (a === 'del') { P.scenes.splice(i, 1); renderScenes(); save(); }
-  else if (a === 'mvu' || a === 'mvd') { const k = a === 'mvu' ? i - 1 : i + 1; [P.scenes[i], P.scenes[k]] = [P.scenes[k], P.scenes[i]]; renderScenes(); save(); }
-  else if (a === 'img') run(() => post(`/projects/${P.id}/images`, { scene_ids:[id] }));
-  else if (a === 'voice') run(() => post(`/projects/${P.id}/voices`, { scene_ids:[id] }));
-  else if (a === 'up') {
-    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/webp';
-    inp.onchange = async () => { await save(); const fd = new FormData(); fd.append('file', inp.files[0]);
-      try { const r = await fetch(`${API}/projects/${P.id}/scenes/${id}/upload`, { method:'POST', body:fd }); if (!r.ok) throw new Error((await r.json()).detail); await reload(); }
-      catch (er) { $('msg').className = 'hint err'; $('msg').textContent = er.message; } };
-    inp.click();
-  }
-});
-['title','aspect','lang','seed','charName','charDesc','style','script'].forEach(id => $(id).addEventListener('input', scheduleSave));
-$('aspect').addEventListener('change', () => { collect(); renderScenes(); save(); });
-$('addS').onclick = () => { collect(); P.scenes.push({ id:'new' + Math.random().toString(36).slice(2, 8), text:'', image_prompt:'', duration:0, motion:'zoom_in', effect:'none', particles:'none', image:null, image_rev:0, voice:null, voice_rev:0, voice_text:'' }); renderScenes(); save().then(reload); };
-$('genScenes').onclick = () => { if (P.scenes.length && !confirm(t('confirmGen'))) return;
-  run(() => post(`/projects/${P.id}/scenes/generate`, { mode:$('mode').value, text:$('script').value, count:+$('count').value || 8 })); };
-$('imgMiss').onclick = () => run(() => post(`/projects/${P.id}/images`, { only_missing:true }));
-$('voiceAll').onclick = () => run(() => post(`/projects/${P.id}/voices`, { only_missing:false }));
-$('render').onclick = () => run(() => post(`/projects/${P.id}/render`));
-$('projSel').onchange = () => openProject($('projSel').value);
-$('newP').onclick = async () => { const p = await post('/projects', { title:t('newTitle'), aspect:'16:9', lang:ui }); await loadProjects(p.id); };
-$('delP').onclick = async () => { if (P && confirm(t('confirmDel'))) { await j('/projects/' + P.id, { method:'DELETE' }); await loadProjects(); } };
-$('uiLang').onchange = () => { ui = $('uiLang').value; localStorage.setItem('ve_ui', ui); applyI18n(); };
-
-(async () => { eng = await j('/engines'); applyI18n(); await loadProjects(); applyI18n(); })();
+$('uiLang').onchange = () => { ui = $('uiLang').value; localStorage.setItem('ve_ui', ui); draw(); };
+(async () => { list = await (await fetch(API + '/projects')).json(); eng = await (await fetch(API + '/engines')).json(); draw(); })();
 </script>
 </body>
 </html>

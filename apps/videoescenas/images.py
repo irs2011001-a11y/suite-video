@@ -15,15 +15,18 @@ CACHE = common.DATA / "spike" / "hf"
 
 STYLE_DEFAULT = ("flat vector cartoon, thick black outlines, solid bright colors, simple shapes, "
                  "children's book illustration, plain light background")
-SIZES = {"16:9": (640, 360), "9:16": (360, 640)}
+SIZES = {"16:9": (640, 360), "9:16": (360, 640), "1:1": (512, 512)}
 
 
 def available() -> bool:
     return IMG_PY.exists()
 
 
-def build_prompt(character: dict, scene_prompt: str, style: str) -> str:
-    parts = [(character or {}).get("description", "").strip(), scene_prompt.strip(), (style or STYLE_DEFAULT).strip()]
+def build_prompt(character: dict | list, scene_prompt: str, style: str) -> str:
+    """character: un personaje (dict) o la lista de personajes presentes en la escena."""
+    chars = character if isinstance(character, list) else [character or {}]
+    descs = [c.get("description", "").strip() for c in chars if c.get("description", "").strip()]
+    parts = [" and ".join(descs), scene_prompt.strip(), (style or STYLE_DEFAULT).strip()]
     return ", ".join(p for p in parts if p)
 
 

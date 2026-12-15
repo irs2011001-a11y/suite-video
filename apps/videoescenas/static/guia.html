@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guía — Videoescenas</title>
+<link rel="icon" type="image/png" href="/favicon.png">
+<style>
+  :root { --bg:#14161c; --card:#1e212b; --line:#2e3340; --txt:#e8eaf0; --mut:#9aa1b2; --acc:#ffb703; --ok:#4cc38a; --err:#ff6b6b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui,Segoe UI,sans-serif; background:var(--bg); color:var(--txt); }
+  header { display:flex; align-items:center; gap:14px; padding:12px 24px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:5; flex-wrap:wrap; }
+  header a { color:var(--mut); text-decoration:none; } header a:hover { color:var(--acc); }
+  header h1 { margin:0; font-size:18px; } header h1 span { color:var(--acc); }
+  main { max-width:1100px; margin:0 auto; padding:16px 24px 90px; }
+  .steps { display:flex; gap:4px; margin:0 0 6px; flex-wrap:wrap; }
+  .steps button { flex:1; min-width:110px; border-radius:8px 8px 0 0; padding:8px 6px; font-size:12px; text-align:left; }
+  .steps button.on { border-color:var(--acc); color:var(--acc); } .steps button.done:not(.on) { color:var(--ok); }
+  .steps b { display:block; font-size:11px; opacity:.7; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:14px; }
+  .card h2 { margin:0 0 10px; font-size:15px; }
+  label { display:block; color:var(--mut); font-size:12px; margin:8px 0 3px; }
+  input, select, textarea { width:100%; background:#14161c; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:7px 9px; font:inherit; }
+  input[type=range] { padding:0; } input[type=checkbox], input[type=radio] { width:auto; margin:0; }
+  .mrow { display:flex; gap:10px; align-items:center; margin-top:6px; } .mrow label { display:flex; gap:6px; align-items:center; margin:0; color:var(--txt); font-size:13px; flex:1; } .mrow audio { flex:1; margin:0; }
+  textarea { resize:vertical; min-height:60px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:end; } .row > * { flex:1; min-width:140px; }
+  button { background:#2a2f3d; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:7px 12px; font:inherit; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--acc); } button:disabled { opacity:.45; cursor:default; }
+  button.pri { background:var(--acc); color:#1a1a1a; border-color:var(--acc); font-weight:600; }
+  button.sm { padding:4px 8px; font-size:12px; }
+  .bar { height:8px; background:#14161c; border-radius:6px; overflow:hidden; margin-top:6px; } .bar > div { height:100%; width:0; background:var(--acc); transition:width .3s; }
+  .hint { color:var(--mut); font-size:12px; } .err { color:var(--err); } .ok { color:var(--ok); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:8px; }
+  .opt { border:1px solid var(--line); border-radius:10px; padding:10px; cursor:pointer; background:#171a22; }
+  .opt:hover { border-color:var(--mut); } .opt.on { border-color:var(--acc); background:#2a2618; }
+  .opt b { display:block; } .opt span { color:var(--mut); font-size:11px; }
+  .fmt { display:flex; gap:10px; } .fmt .opt { flex:1; text-align:center; }
+  .fmt i { display:block; margin:4px auto 6px; border:2px solid var(--mut); border-radius:3px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .chip { border:1px solid var(--line); border-radius:999px; padding:5px 11px; cursor:pointer; font-size:12px; background:#171a22; }
+  .chip:hover, .chip.on { border-color:var(--acc); color:var(--acc); }
+  .chars { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:12px; }
+  .char .pic { aspect-ratio:1; background:#0e1014; border:1px dashed var(--line); border-radius:8px; display:flex; align-items:center; justify-content:center; color:var(--mut); overflow:hidden; font-size:12px; }
+  .pic img { width:100%; height:100%; object-fit:cover; }
+  .acts { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  .scene { display:grid; grid-template-columns:190px 1fr; gap:14px; }
+  .thumb { background:#0e1014; border:1px dashed var(--line); border-radius:8px; display:flex; align-items:center; justify-content:center; color:var(--mut); font-size:12px; overflow:hidden; aspect-ratio:16/9; position:relative; }
+  .thumb.a916 { aspect-ratio:9/16; max-height:280px; } .thumb.a11 { aspect-ratio:1; }
+  .thumb img, .thumb video { width:100%; height:100%; object-fit:cover; }
+  .badge { position:absolute; left:6px; top:6px; background:#000a; border-radius:6px; padding:1px 6px; font-size:11px; color:#fff; }
+  .n { color:var(--acc); font-weight:700; }
+  .top { display:flex; gap:6px; align-items:center; }
+  audio { height:30px; width:100%; margin-top:6px; }
+  video.out { width:100%; max-height:70vh; border-radius:10px; background:#000; }
+  .sum { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; }
+  .sum div { background:#171a22; border:1px solid var(--line); border-radius:10px; padding:10px; }
+  .sum b { display:block; font-size:20px; color:var(--acc); }
+  .stg { display:grid; grid-template-columns:140px 1fr 50px; gap:10px; align-items:center; margin:6px 0; font-size:13px; }
+  .clips { display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:10px; }
+  .clip { background:#171a22; border:1px solid var(--line); border-radius:10px; padding:8px; font-size:12px; }
+  .nav { position:fixed; bottom:0; left:0; right:0; background:var(--bg); border-top:1px solid var(--line); padding:10px 24px; display:flex; gap:10px; align-items:center; z-index:5; }
+  .nav .msg { flex:1; } .nav .bar { width:220px; margin:0; }
+  @media (max-width:700px) { .scene { grid-template-columns:1fr; } .stg { grid-template-columns:90px 1fr 40px; } }
+</style>
+</head>
+<body>
+<header>
+  <a href="./" data-i="back">← Videoescenas</a>
+  <h1>🧭 <span data-i="guide">Guía</span></h1>
+  <select id="projSel" style="width:auto;min-width:200px"></select>
+  <button id="newP" class="sm" data-i="newP">+ Nuevo</button>
+  <button id="delP" class="sm" data-i="delP">Eliminar</button>
+  <a id="toStudio" href="studio.html" data-i="toStudio">Abrir en Studio</a>
+  <span style="flex:1"></span>
+  <select id="uiLang" style="width:auto"><option value="es">ES</option><option value="en">EN</option></select>
+</header>
+<main>
+  <div class="steps" id="steps"></div>
+  <div id="empty" class="card" hidden><p data-i="emptyTxt"></p><button class="pri" id="newP2" data-i="newP">+ Nuevo</button></div>
+
+  <!-- 1. Idea y guion -->
+  <section data-step="0" hidden>
+    <div class="card">
+      <h2 data-i="s1h">Idea o guion</h2>
+      <div class="row">
+        <div style="flex:3"><label data-i="title">Título</label><input id="title"></div>
+        <div><label data-i="lang">Idioma del video</label><select id="lang"><option value="es">Español</option><option value="en">English</option></select></div>
+      </div>
+      <label data-i="srcL">¿Qué tienes?</label>
+      <div class="chips" id="srcChips">
+        <span class="chip" data-src="script" data-i="srcScript">Tengo un guion</span>
+        <span class="chip" data-src="idea" data-i="srcIdea">Tengo una idea</span>
+      </div>
+      <label id="scriptLbl"></label>
+      <textarea id="script" rows="9"></textarea>
+      <div class="acts"><button id="suggest" data-i="suggest">💡 Sugerir ideas</button>
+        <span class="hint" id="ideaHint"></span></div>
+      <div class="chips" id="ideas"></div>
+    </div>
+  </section>
+
+  <!-- 2. Formato y estilo -->
+  <section data-step="1" hidden>
+    <div class="card">
+      <h2 data-i="fmtH">Formato</h2>
+      <div class="fmt" id="fmt"></div>
+      <div class="row" style="margin-top:10px">
+        <div><label data-i="countL">Número de escenas</label><input id="count" type="number" min="0" max="60"></div>
+        <div style="flex:3" class="hint" data-i="countHint"></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2 data-i="styleH">Estilo visual</h2>
+      <div class="grid" id="styles"></div>
+      <div id="customBox" hidden><label data-i="customL">Estilo propio (en inglés)</label><input id="styleCustom"></div>
+    </div>
+  </section>
+
+  <!-- 3. Personajes -->
+  <section data-step="2" hidden>
+    <div class="card">
+      <h2 data-i="charH">Personajes</h2>
+      <p class="hint" data-i="charHint"></p>
+      <div class="acts">
+        <button id="detect" data-i="detect">🔎 Crear desde el guion</button>
+        <button id="addChar" data-i="addChar">+ Personaje</button>
+        <button id="libOpen" data-i="libOpen">📚 Biblioteca</button>
+        <button id="genPortraits" data-i="genPortraits">🎨 Generar retratos</button>
+      </div>
+      <div id="lib" hidden class="card" style="margin-top:10px;background:#171a22"></div>
+    </div>
+    <div class="chars" id="chars"></div>
+  </section>
+
+  <!-- 4. Escenas -->
+  <section data-step="3" hidden>
+    <div class="card">
+      <div class="top">
+        <h2 style="margin:0;flex:1"><span data-i="scH">Organizador de escenas</span> <span class="hint" id="cnt"></span></h2>
+        <button id="genScenes" data-i="genScenes">✂️ Crear escenas desde el guion</button>
+        <button id="assign" data-i="assign">👥 Asignar personajes</button>
+      </div>
+      <div class="acts">
+        <button id="imgMiss" data-i="imgMiss">🎨 Generar imágenes faltantes</button>
+        <button id="addS" data-i="addS">+ Escena</button>
+        <span class="hint" data-i="scHint"></span>
+      </div>
+    </div>
+    <div id="scenes"></div>
+  </section>
+
+  <!-- 5. Voz y música -->
+  <section data-step="4" hidden>
+    <div class="card">
+      <h2 data-i="vH">Voz</h2>
+      <div class="chips">
+        <span class="chip" data-vm="narrator" data-i="vmN">Un narrador</span>
+        <span class="chip" data-vm="characters" data-i="vmC">Voz por personaje</span>
+      </div>
+      <div class="row">
+        <div style="flex:2"><label data-i="narrL">Voz del narrador</label><select id="narr"></select></div>
+        <div><label data-i="vStyleL">Estilo de voz</label><select id="vStyle"></select></div>
+        <button id="vPrev" data-i="preview">▶ Probar</button>
+      </div>
+      <div class="row">
+        <div><label><span data-i="speedL">Velocidad</span> <b id="speedV"></b></label><input id="speed" type="range" min="0.5" max="2" step="0.05"></div>
+        <div><label><span data-i="volL">Volumen</span> <b id="volV"></b></label><input id="vol" type="range" min="0" max="2" step="0.05"></div>
+      </div>
+      <label data-i="vPromptL">Indicaciones de voz (opcional)</label><input id="vPrompt" data-ph="vPromptPh">
+      <div id="charVoices"></div>
+      <audio id="prevAudio" hidden controls></audio>
+      <div class="acts"><button id="genVoices" class="pri" data-i="genVoices">🎙️ Generar voces</button><span class="hint" data-i="vHint"></span></div>
+      <div id="sceneAudio"></div>
+    </div>
+    <div class="card">
+      <h2 data-i="mH">Música de fondo</h2>
+      <div class="chips" id="mStyles"></div>
+      <div class="acts">
+        <button id="mUp" data-i="mUp">⬆ Subir música</button>
+        <button disabled data-i="mGen">✨ Generar con IA</button>
+        <span class="hint" data-i="mGenHint"></span>
+      </div>
+      <div id="mLib" style="margin-top:8px"></div>
+      <div class="row">
+        <div><label><span data-i="mVolL">Volumen de la música</span> <b id="mVolV"></b></label><input id="mVol" type="range" min="0" max="1" step="0.05"></div>
+        <div><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="duck"> <span data-i="duckL">Bajar la música cuando hay voz</span></label></div>
+      </div>
+      <label data-i="mPromptL">Descripción de la música (opcional)</label><input id="mPrompt">
+    </div>
+  </section>
+
+  <!-- 6. Crear video -->
+  <section data-step="5" hidden>
+    <div class="card">
+      <h2 data-i="sumH">Resumen</h2>
+      <div class="sum" id="sum"></div>
+      <p class="hint" id="sumWarn"></p>
+    </div>
+    <div class="card">
+      <h2 data-i="exH">Exportación</h2>
+      <div class="row">
+        <div><label data-i="resL">Resolución</label><select id="res"><option value="720">720p</option><option value="1080">1080p</option><option value="1440">2K (1440p)</option></select></div>
+        <div><label>FPS</label><select id="fps"></select></div>
+        <div><label data-i="qL">Calidad</label><select id="quality"></select></div>
+        <div><label data-i="trAll">Transición (todas)</label><select id="trAll"></select></div>
+      </div>
+      <div class="acts" style="margin-top:12px"><button class="pri" id="build" data-i="build">🎬 Crear video</button></div>
+    </div>
+    <div class="card" id="progCard" hidden>
+      <h2 data-i="progH">Progreso</h2>
+      <div id="stages"></div>
+      <div class="clips" id="clips" style="margin-top:12px"></div>
+    </div>
+    <div class="card" id="outCard" hidden>
+      <h2 data-i="outH">Video final</h2>
+      <video class="out" id="vid" controls></video>
+      <div class="acts"><a id="dl" href="#" download><button data-i="dl">⬇ Descargar MP4</button></a>
+        <a id="toStudio2" href="studio.html"><button data-i="toStudio">Abrir en Studio</button></a></div>
+    </div>
+  </section>
+</main>
+
+<div class="nav">
+  <button id="prev" data-i="prev">← Anterior</button>
+  <div class="msg"><div id="msg" class="hint"></div></div>
+  <div class="bar"><div id="bar"></div></div>
+  <button id="next" class="pri" data-i="next">Siguiente →</button>
+</div>
+
+<script>
+setInterval(() => fetch('/api/_ping').catch(() => {}), 5000);
+const API = '/api/videoescenas';
+const STEPS = ['st1', 'st2', 'st3', 'st4', 'st5', 'st6'];
+const T = {
+  es: { back:'← Videoescenas', guide:'Guía', newP:'+ Nuevo', delP:'Eliminar', toStudio:'Abrir en Studio', prev:'← Anterior', next:'Siguiente →',
+    st1:'Idea y guion', st2:'Formato y estilo', st3:'Personajes', st4:'Escenas', st5:'Voz y música', st6:'Crear video',
+    emptyTxt:'Crea un proyecto para empezar.', s1h:'Idea o guion', title:'Título', lang:'Idioma del video', srcL:'¿Qué tienes?',
+    srcScript:'Tengo un guion', srcIdea:'Tengo una idea', scriptLblS:'Pega tu guion (cada párrafo puede ser una escena)', scriptLblI:'Describe tu idea',
+    suggest:'💡 Sugerir ideas', ideaNoLLM:'Desarrollar una idea en guion necesita Ollama (no instalado). Puedes escribir el guion tú o usar una idea sugerida como punto de partida.',
+    ideaLLM:'Con Ollama se escribirá el guion a partir de la idea.',
+    fmtH:'Formato', f169:'Horizontal', f916:'Vertical', f11:'Cuadrado', f169d:'YouTube', f916d:'Shorts / TikTok / Reels', f11d:'Instagram',
+    countL:'Número de escenas', countHint:'0 = automático (según los párrafos del guion).', styleH:'Estilo visual', customL:'Estilo propio (en inglés)', custom:'Propio…',
+    charH:'Personajes', charHint:'Describe a cada personaje en inglés con colores exactos: así la IA los dibuja igual en todas las escenas. Puedes subir una imagen, generar un retrato o traerlo de la biblioteca.',
+    detect:'🔎 Crear desde el guion', addChar:'+ Personaje', libOpen:'📚 Biblioteca', genPortraits:'🎨 Generar retratos',
+    cName:'Nombre', cDesc:'Descripción (inglés)', cVoice:'Voz', noPic:'Sin imagen', upPic:'Subir', genPic:'Generar', toLib:'Guardar en biblioteca', del:'Quitar',
+    libEmpty:'La biblioteca está vacía. Guarda personajes desde un proyecto.', use:'Usar', saved:'Guardado en la biblioteca', detected:'Personajes detectados', noneDetected:'No se detectaron nombres; añádelos a mano.',
+    scH:'Organizador de escenas', genScenes:'✂️ Crear escenas desde el guion', assign:'👥 Asignar personajes', imgMiss:'🎨 Generar imágenes faltantes', addS:'+ Escena',
+    scHint:'Imagen IA ≈ 1 min por escena en este equipo.', text:'Narración / diálogo', prompt:'Prompt de imagen (inglés)', inScene:'Personajes en escena', speaker:'Quién habla',
+    narrator:'Narrador', dur:'Duración (s, 0 = auto)', genImg:'Generar imagen', upImg:'Subir imagen', upVid:'Subir video', delVid:'Quitar video', noImg:'Sin imagen', video:'video',
+    confirmGen:'Esto reemplaza las escenas actuales. ¿Continuar?', vH:'Voz', vmN:'Un narrador', vmC:'Voz por personaje', narrL:'Voz del narrador', vStyleL:'Estilo de voz',
+    preview:'▶ Probar', speedL:'Velocidad', volL:'Volumen', vPromptL:'Indicaciones de voz (opcional)', vPromptPh:'p. ej. tono de cuento para dormir',
+    genVoices:'🎙️ Generar voces', vHint:'Las voces se regeneran solas al crear el video si cambias texto o voz.', stale:'⚠ desactualizada',
+    charVoicesH:'Voz de cada personaje (el narrador lee las escenas sin hablante)',
+    mH:'Música de fondo', mUp:'⬆ Subir música', mGen:'✨ Generar con IA', mGenHint:'La música por IA no es viable sin GPU; usa tu biblioteca.', noMusic:'Sin música',
+    mLibEmpty:'No hay música en la biblioteca de este estilo. Sube MP3/WAV (libres de derechos).', mVolL:'Volumen de la música', duckL:'Bajar la música cuando hay voz', mPromptL:'Descripción de la música (opcional)',
+    all:'Todos', sumH:'Resumen', sScenes:'Escenas', sDur:'Duración aprox.', sChars:'Personajes consistentes', sTime:'Tiempo estimado', sImgs:'Imágenes por generar', sVoices:'Voces por generar',
+    noImgEngine:'Faltan imágenes y la IA de imágenes no está instalada: sube imágenes en el paso Escenas.',
+    exH:'Exportación', resL:'Resolución', qL:'Calidad', q:{draft:'Borrador',medium:'Media',high:'Alta',ultra:'Ultra'}, trAll:'Transición (todas)', keep:'(mantener por escena)',
+    build:'🎬 Crear video', progH:'Progreso', stg:{images:'Imágenes',voices:'Voces',render:'Escenas',export:'Exportación'},
+    cs:{image:'creando imagen…',image_done:'imagen lista',voice:'creando voz…',voice_done:'voz lista',render:'renderizando…',done:'lista'},
+    outH:'Video final', dl:'⬇ Descargar MP4', confirmDel:'¿Eliminar este proyecto?', newTitle:'Nuevo video', min:'min', s:'s', busy:'Trabajando…' },
+  en: { back:'← Videoescenas', guide:'Guide', newP:'+ New', delP:'Delete', toStudio:'Open in Studio', prev:'← Back', next:'Next →',
+    st1:'Idea & script', st2:'Format & style', st3:'Characters', st4:'Scenes', st5:'Voice & music', st6:'Create video',
+    emptyTxt:'Create a project to start.', s1h:'Idea or script', title:'Title', lang:'Video language', srcL:'What do you have?',
+    srcScript:'I have a script', srcIdea:'I have an idea', scriptLblS:'Paste your script (each paragraph can be a scene)', scriptLblI:'Describe your idea',
+    suggest:'💡 Suggest ideas', ideaNoLLM:'Turning an idea into a script needs Ollama (not installed). Write the script yourself or start from a suggested idea.',
+    ideaLLM:'Ollama will write the script from your idea.',
+    fmtH:'Format', f169:'Landscape', f916:'Portrait', f11:'Square', f169d:'YouTube', f916d:'Shorts / TikTok / Reels', f11d:'Instagram',
+    countL:'Number of scenes', countHint:'0 = automatic (by script paragraphs).', styleH:'Visual style', customL:'Custom style (English)', custom:'Custom…',
+    charH:'Characters', charHint:'Describe each character in English with exact colors so the AI draws them the same in every scene. You can upload an image, generate a portrait or bring one from the library.',
+    detect:'🔎 Create from script', addChar:'+ Character', libOpen:'📚 Library', genPortraits:'🎨 Generate portraits',
+    cName:'Name', cDesc:'Description (English)', cVoice:'Voice', noPic:'No image', upPic:'Upload', genPic:'Generate', toLib:'Save to library', del:'Remove',
+    libEmpty:'Library is empty. Save characters from a project.', use:'Use', saved:'Saved to library', detected:'Characters detected', noneDetected:'No names detected; add them manually.',
+    scH:'Scene organizer', genScenes:'✂️ Create scenes from script', assign:'👥 Assign characters', imgMiss:'🎨 Generate missing images', addS:'+ Scene',
+    scHint:'AI image ≈ 1 min per scene on this computer.', text:'Narration / dialogue', prompt:'Image prompt (English)', inScene:'Characters in scene', speaker:'Who speaks',
+    narrator:'Narrator', dur:'Duration (s, 0 = auto)', genImg:'Generate image', upImg:'Upload image', upVid:'Upload video', delVid:'Remove video', noImg:'No image', video:'video',
+    confirmGen:'This replaces the current scenes. Continue?', vH:'Voice', vmN:'One narrator', vmC:'Voice per character', narrL:'Narrator voice', vStyleL:'Voice style',
+    preview:'▶ Try', speedL:'Speed', volL:'Volume', vPromptL:'Voice notes (optional)', vPromptPh:'e.g. bedtime story tone',
+    genVoices:'🎙️ Generate voices', vHint:'Voices are regenerated automatically when creating the video if text or voice changed.', stale:'⚠ out of date',
+    charVoicesH:'Voice for each character (the narrator reads scenes without a speaker)',
+    mH:'Background music', mUp:'⬆ Upload music', mGen:'✨ Generate with AI', mGenHint:'AI music is not viable without a GPU; use your library.', noMusic:'No music',
+    mLibEmpty:'No music of this style in the library. Upload MP3/WAV (royalty free).', mVolL:'Music volume', duckL:'Lower music while voice plays', mPromptL:'Music description (optional)',
+    all:'All', sumH:'Summary', sScenes:'Scenes', sDur:'Approx. length', sChars:'Consistent characters', sTime:'Estimated time', sImgs:'Images to generate', sVoices:'Voices to generate',
+    noImgEngine:'Images are missing and the AI image engine is not installed: upload images in the Scenes step.',
+    exH:'Export', resL:'Resolution', qL:'Quality', q:{draft:'Draft',medium:'Medium',high:'High',ultra:'Ultra'}, trAll:'Transition (all)', keep:'(keep per scene)',
+    build:'🎬 Create video', progH:'Progress', stg:{images:'Images',voices:'Voices',render:'Scenes',export:'Export'},
+    cs:{image:'creating image…',image_done:'image ready',voice:'creating voice…',voice_done:'voice ready',render:'rendering…',done:'ready'},
+    outH:'Final video', dl:'⬇ Download MP4', confirmDel:'Delete this project?', newTitle:'New video', min:'min', s:'s', busy:'Working…' }
+};
+let ui = localStorage.getItem('ve_ui') || 'es', CAT = null, ENG = null, P = null, step = 0, busy = false, saveT = null, src = 'script', libMusic = [], mFilter = '', JOB = null;
+const $ = id => document.getElementById(id), t = k => T[ui][k] ?? k;
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const j = async (u, o) => { const r = await fetch(API + u, o); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.detail || r.status); return d; };
+const post = (u, b) => j(u, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(b || {}) });
+const file = (p, rev) => `${API}/projects/${P.id}/files/${p}?r=${rev || 0}`;
+const opts = (obj, sel) => Object.entries(obj).map(([k, n]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(typeof n === 'object' ? n[ui] : n)}</option>`).join('');
+const fmtT = s => s < 60 ? `${Math.round(s)} ${t('s')}` : `${Math.floor(s / 60)} ${t('min')} ${Math.round(s % 60)} ${t('s')}`;
+const say = (m, err) => { $('msg').className = 'hint' + (err ? ' err' : ''); $('msg').textContent = m; };
+function pickFile(accept, cb) { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.onchange = () => i.files[0] && cb(i.files[0]); i.click(); }
+async function upload(url, f, extra) {
+  const fd = new FormData(); fd.append('file', f); Object.entries(extra || {}).forEach(([k, v]) => fd.append(k, v));
+  const r = await fetch(API + url, { method:'POST', body:fd }); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.detail || r.status); return d;
+}
+
+// ------------------------------------------------------------ dibujo
+function i18n() {
+  document.documentElement.lang = ui; $('uiLang').value = ui;
+  document.querySelectorAll('[data-i]').forEach(e => { e.textContent = t(e.dataset.i); });
+  document.querySelectorAll('[data-ph]').forEach(e => { e.placeholder = t(e.dataset.ph); });
+}
+function drawSteps() {
+  const done = P ? [P.script.trim(), true, P.characters.length, P.scenes.length, P.scenes.some(s => s.voice) || P.music.id, P.has_output] : [];
+  $('steps').innerHTML = STEPS.map((k, i) => `<button data-s="${i}" class="${i === step ? 'on' : ''} ${done[i] ? 'done' : ''}"><b>${i + 1}</b>${t(k)}</button>`).join('');
+  document.querySelectorAll('section[data-step]').forEach(s => { s.hidden = !P || +s.dataset.step !== step; });
+  $('empty').hidden = !!P; $('prev').disabled = step === 0; $('next').hidden = step === STEPS.length - 1;
+}
+function drawAll() {
+  i18n(); drawSteps(); if (!P) return;
+  $('title').value = P.title; $('lang').value = P.lang; $('script').value = P.script;
+  document.querySelectorAll('#srcChips .chip').forEach(c => c.classList.toggle('on', c.dataset.src === src));
+  $('scriptLbl').textContent = t(src === 'idea' ? 'scriptLblI' : 'scriptLblS');
+  $('ideaHint').textContent = src === 'idea' ? t(ENG.ollama.available ? 'ideaLLM' : 'ideaNoLLM') : '';
+  drawFormat(); drawCharacters(); drawScenes(); drawVoice(); drawMusic(); drawExport();
+  if (step === 5) refreshPlan();
+  $('toStudio').href = $('toStudio2').href = 'studio.html?p=' + P.id;
+}
+function drawFormat() {
+  const f = [['16:9', 'f169', 'f169d', 40, 23], ['9:16', 'f916', 'f916d', 18, 32], ['1:1', 'f11', 'f11d', 28, 28]];
+  $('fmt').innerHTML = f.map(([a, n, d, w, h]) => `<div class="opt ${P.aspect === a ? 'on' : ''}" data-aspect="${a}"><i style="width:${w}px;height:${h}px"></i><b>${t(n)} ${a}</b><span>${t(d)}</span></div>`).join('');
+  $('count').value = P.scene_count || 0;
+  $('styles').innerHTML = Object.entries(CAT.visual_styles).map(([k, n]) => `<div class="opt ${P.style_id === k ? 'on' : ''}" data-style="${k}"><b>${esc(n[ui])}</b></div>`).join('')
+    + `<div class="opt ${P.style_id === 'custom' ? 'on' : ''}" data-style="custom"><b>${t('custom')}</b></div>`;
+  $('customBox').hidden = P.style_id !== 'custom'; $('styleCustom').value = P.style;
+}
+function voiceOpts(sel, lang, empty) {
+  const vs = CAT.voices.filter(v => !lang || v.lang === lang);
+  return (empty ? `<option value="">${empty}</option>` : '') + vs.map(v => `<option value="${v.id}" ${v.id === sel ? 'selected' : ''}>${esc(v.name)}${v.gender ? ' · ' + v.gender : ''}${v.engine === 'sapi' ? '' : ' · Piper'}</option>`).join('');
+}
+function drawCharacters() {
+  $('chars').innerHTML = P.characters.map(c => `
+  <div class="card char" data-cid="${c.id}">
+    <div class="pic">${c.image ? `<img src="${file(c.image, c.image_rev)}">` : t('noPic')}</div>
+    <label>${t('cName')}</label><input data-c="name" value="${esc(c.name)}">
+    <label>${t('cDesc')}</label><textarea data-c="description" rows="3" placeholder="a cute orange fox cub with big green eyes, teal scarf">${esc(c.description)}</textarea>
+    <div class="acts"><button class="sm" data-ca="up">${t('upPic')}</button><button class="sm" data-ca="gen" ${busy || !ENG.images.available ? 'disabled' : ''}>${t('genPic')}</button>
+      <button class="sm" data-ca="lib">${t('toLib')}</button><button class="sm" data-ca="del">${t('del')}</button></div>
+  </div>`).join('');
+}
+function drawScenes() {
+  $('cnt').textContent = `(${P.scenes.length})`;
+  const cls = { '9:16':'a916', '1:1':'a11' }[P.aspect] || '';
+  $('scenes').innerHTML = P.scenes.map((s, i) => {
+    const media = s.video ? `<video src="${file(s.video, s.video_rev)}" muted loop onmouseover="this.play()" onmouseout="this.pause()"></video><span class="badge">🎥 ${t('video')}</span>`
+      : s.image ? `<img src="${file(s.image, s.image_rev)}">` : t('noImg');
+    return `
+  <div class="card scene" data-id="${s.id}">
+    <div>
+      <div class="thumb ${cls}">${media}</div>
+      <div class="acts">
+        <button class="sm" data-a="img" ${busy || !ENG.images.available ? 'disabled' : ''}>${t('genImg')}</button>
+        <button class="sm" data-a="up">${t('upImg')}</button>
+        <button class="sm" data-a="vid">${t('upVid')}</button>
+        ${s.video ? `<button class="sm" data-a="delvid">${t('delVid')}</button>` : ''}
+      </div>
+    </div>
+    <div>
+      <div class="top"><span class="n">${i + 1}</span><span style="flex:1"></span>
+        <button class="sm" data-a="mvu" ${i === 0 ? 'disabled' : ''}>↑</button><button class="sm" data-a="mvd" ${i === P.scenes.length - 1 ? 'disabled' : ''}>↓</button><button class="sm" data-a="del">✕</button></div>
+      <label>${t('text')}</label><textarea data-f="text" rows="3">${esc(s.text)}</textarea>
+      <label>${t('prompt')}</label><textarea data-f="image_prompt" rows="2">${esc(s.image_prompt)}</textarea>
+      ${P.characters.length ? `<label>${t('inScene')}</label><div class="chips">${P.characters.map(c => `<span class="chip ${s.characters.includes(c.id) ? 'on' : ''}" data-sc="${c.id}">${esc(c.name || '?')}</span>`).join('')}</div>` : ''}
+      <div class="row">
+        ${P.voice.mode === 'characters' ? `<div><label>${t('speaker')}</label><select data-f="speaker"><option value="narrator">${t('narrator')}</option>${P.characters.map(c => `<option value="${c.id}" ${s.speaker === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>` : ''}
+        <div><label>${t('dur')}</label><input data-f="duration" type="number" min="0" step="0.5" value="${s.duration || 0}"></div>
+      </div>
+      ${s.voice ? `<audio controls src="${file(s.voice, s.voice_rev)}"></audio>` : ''}
+    </div>
+  </div>`; }).join('');
+}
+function drawVoice() {
+  const v = P.voice;
+  document.querySelectorAll('[data-vm]').forEach(c => c.classList.toggle('on', c.dataset.vm === v.mode));
+  $('narr').innerHTML = voiceOpts(v.narrator, P.lang); $('vStyle').innerHTML = opts(CAT.voice_styles, v.style);
+  $('speed').value = v.speed; $('speedV').textContent = (+v.speed).toFixed(2) + 'x';
+  $('vol').value = v.volume; $('volV').textContent = Math.round(v.volume * 100) + '%'; $('vPrompt').value = v.prompt;
+  $('charVoices').innerHTML = v.mode === 'characters' && P.characters.length ? `<label>${t('charVoicesH')}</label><div class="row">${P.characters.map(c =>
+    `<div><label>${esc(c.name || '?')}</label><select data-cv="${c.id}">${voiceOpts(c.voice, P.lang, t('narrator'))}</select></div>`).join('')}</div>` : '';
+  $('sceneAudio').innerHTML = P.scenes.filter(s => s.voice).map(s => `<div class="mrow">
+    <span class="n" style="width:22px">${P.scenes.indexOf(s) + 1}</span><span class="hint" style="flex:1.5">${esc(s.text.slice(0, 90))}</span>
+    <audio controls src="${file(s.voice, s.voice_rev)}"></audio>${s.voice_key && s.voice_text !== s.text ? `<span class="err">${t('stale')}</span>` : ''}</div>`).join('');
+}
+function drawMusic() {
+  const m = P.music;
+  $('mStyles').innerHTML = `<span class="chip ${!mFilter ? 'on' : ''}" data-mf="">${t('all')}</span>` + Object.entries(CAT.music_styles).map(([k, n]) => `<span class="chip ${mFilter === k ? 'on' : ''}" data-mf="${k}">${esc(n[ui])}</span>`).join('');
+  const items = libMusic.filter(x => !mFilter || x.style === mFilter);
+  $('mLib').innerHTML = `<div class="mrow"><label><input type="radio" name="mus" value="" ${!m.id ? 'checked' : ''}> ${t('noMusic')}</label></div>` +
+    (items.length ? items.map(x => `<div class="mrow">
+      <label><input type="radio" name="mus" value="${x.id}" ${m.id === x.id ? 'checked' : ''}> ${esc(x.name)} <span class="hint">· ${esc(CAT.music_styles[x.style][ui])} · ${fmtT(x.duration)}</span></label>
+      <audio controls preload="none" src="${API}/library/music/${x.id}/file"></audio><button class="sm" data-md="${x.id}">✕</button></div>`).join('')
+      : `<p class="hint">${t('mLibEmpty')}</p>`);
+  $('mVol').value = m.volume; $('mVolV').textContent = Math.round(m.volume * 100) + '%'; $('duck').checked = m.duck !== false; $('mPrompt').value = m.prompt;
+}
+function drawExport() {
+  $('res').value = P.export.resolution; $('fps').innerHTML = CAT.fps.map(f => `<option ${f === P.export.fps ? 'selected' : ''}>${f}</option>`).join('');
+  $('quality').innerHTML = CAT.quality.map(q => `<option value="${q}" ${q === P.export.quality ? 'selected' : ''}>${T[ui].q[q]}</option>`).join('');
+  const tr = new Set(P.scenes.map(s => s.transition));
+  $('trAll').innerHTML = `<option value="">${t('keep')}</option>` + opts(CAT.transitions, tr.size === 1 ? [...tr][0] : '');
+  $('outCard').hidden = !P.has_output;
+  if (P.has_output) { const u = `${API}/projects/${P.id}/output?t=${Date.now()}`; if (!$('vid').src.includes(`/projects/${P.id}/`)) $('vid').src = u; $('dl').href = u; }
+}
+async function refreshPlan() {
+  const pl = await j(`/projects/${P.id}/plan`);
+  $('sum').innerHTML = [[t('sScenes'), pl.scenes], [t('sDur'), fmtT(pl.video_seconds)], [t('sChars'), `${pl.consistent_characters}/${pl.characters}`],
+    [t('sImgs'), pl.missing_images], [t('sVoices'), pl.voices_todo], [t('sTime'), '≈ ' + fmtT(pl.estimate_seconds)]].map(([k, v]) => `<div><b>${v}</b>${k}</div>`).join('');
+  $('sumWarn').textContent = pl.missing_images && !pl.images_available ? t('noImgEngine') : '';
+  $('build').disabled = busy || !pl.scenes || (pl.missing_images && !pl.images_available);
+}
+function drawJob(jb) {
+  if (!jb || !jb.stages || !jb.stages.length) { return; }
+  $('progCard').hidden = false;
+  $('stages').innerHTML = jb.stages.map(s => `<div class="stg"><span>${T[ui].stg[s.name] || s.name}</span><div class="bar" style="margin:0"><div style="width:${s.progress * 100}%"></div></div><span class="hint">${Math.round(s.progress * 100)}%</span></div>`).join('');
+  $('clips').innerHTML = P.scenes.map((s, i) => { const st = jb.scenes[s.id];
+    const media = st === 'done' ? `<video src="${file('scenes/' + s.id + '/clip.mp4', Date.now() % 100000)}" controls preload="metadata" style="width:100%;border-radius:6px"></video>`
+      : s.image ? `<img src="${file(s.image, s.image_rev)}" style="width:100%;border-radius:6px;opacity:.6">` : '';
+    return `<div class="clip"><span class="n">${i + 1}</span> <span class="${st === 'done' ? 'ok' : 'hint'}">${st ? T[ui].cs[st] : ''}</span>${media}</div>`; }).join('');
+}
+
+// ------------------------------------------------------------ datos
+function collect() {
+  if (!P) return;
+  P.title = $('title').value; P.lang = $('lang').value; P.script = $('script').value; P.scene_count = +$('count').value || 0;
+  if (P.style_id === 'custom') P.style = $('styleCustom').value;
+  document.querySelectorAll('.char').forEach(el => { const c = P.characters.find(x => x.id === el.dataset.cid); if (c) el.querySelectorAll('[data-c]').forEach(f => { c[f.dataset.c] = f.value; }); });
+  document.querySelectorAll('[data-cv]').forEach(el => { const c = P.characters.find(x => x.id === el.dataset.cv); if (c) c.voice = el.value; });
+  document.querySelectorAll('.scene').forEach(el => { const s = P.scenes.find(x => x.id === el.dataset.id); if (!s) return;
+    el.querySelectorAll('[data-f]').forEach(f => { s[f.dataset.f] = f.dataset.f === 'duration' ? (+f.value || 0) : f.value; }); });
+  Object.assign(P.voice, { narrator:$('narr').value || P.voice.narrator, style:$('vStyle').value || P.voice.style, speed:+$('speed').value, volume:+$('vol').value, prompt:$('vPrompt').value });
+  Object.assign(P.music, { volume:+$('mVol').value, duck:$('duck').checked, prompt:$('mPrompt').value });
+  P.export = { resolution:$('res').value, fps:+$('fps').value || 30, quality:$('quality').value || 'medium' };
+}
+function scheduleSave() { clearTimeout(saveT); saveT = setTimeout(save, 600); }
+async function save() {
+  clearTimeout(saveT); if (!P) return; collect();
+  const body = { title:P.title, lang:P.lang, script:P.script, aspect:P.aspect, scene_count:P.scene_count, style_id:P.style_id, guide_step:step,
+    characters:P.characters.map(c => ({ id:c.id, name:c.name, description:c.description, voice:c.voice })), voice:P.voice, music:P.music, export:P.export,
+    scenes:P.scenes.map(s => ({ id:s.id, text:s.text, image_prompt:s.image_prompt, duration:s.duration, characters:s.characters, speaker:s.speaker, transition:s.transition })) };
+  if (P.style_id === 'custom') body.style = P.style;
+  const upd = await j(`/projects/${P.id}`, { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
+  P = { ...upd, has_output:P.has_output };
+  const o = $('projSel').selectedOptions[0]; if (o) o.textContent = `${upd.title} (${upd.scenes.length})`;
+}
+async function reload() { P = await j('/projects/' + P.id); drawAll(); }
+async function loadProjects(sel) {
+  const list = await j('/projects');
+  $('projSel').innerHTML = list.map(p => `<option value="${p.id}">${esc(p.title)} (${p.scenes})</option>`).join('');
+  if (!list.length) { P = null; drawAll(); return; }
+  const id = sel || new URLSearchParams(location.search).get('p') || list[0].id;
+  $('projSel').value = id; await openProject(id);
+}
+async function openProject(id) {
+  P = await j('/projects/' + id); step = P.guide_step || 0; src = 'script';
+  history.replaceState(null, '', '?p=' + id); drawAll(); window.scrollTo(0, 0);
+  const jb = await j(`/projects/${id}/job`); if (jb.stage === 'running') poll(); else drawJob(jb);
+}
+async function poll() {
+  busy = true; setBusy();
+  while (true) {
+    const jb = await j(`/projects/${P.id}/job`); JOB = jb;
+    $('bar').style.width = (jb.progress * 100) + '%'; say(jb.error || jb.message, jb.stage === 'error');
+    if (jb.stages && jb.stages.length) { if (jb.scenes && Object.keys(jb.scenes).length && step === 5) { P = { ...P, ...(await j('/projects/' + P.id)) }; } drawJob(jb); }
+    if (jb.stage !== 'running') break;
+    await new Promise(r => setTimeout(r, 1500));
+  }
+  busy = false; setBusy(); await reload(); if (JOB) drawJob(JOB);
+}
+function setBusy() { ['genScenes', 'imgMiss', 'genVoices', 'build', 'genPortraits', 'detect'].forEach(id => { $(id).disabled = busy; }); }
+async function run(fn) { try { await save(); await fn(); await poll(); } catch (e) { say(e.message, true); } }
+function go(n) { collect(); step = Math.max(0, Math.min(STEPS.length - 1, n)); save().catch(() => {}); drawAll(); window.scrollTo(0, 0); }
+
+// ------------------------------------------------------------ eventos
+$('steps').onclick = e => { const b = e.target.closest('[data-s]'); if (b) go(+b.dataset.s); };
+$('prev').onclick = () => go(step - 1);
+$('next').onclick = async () => {
+  if (step === 2 && !P.scenes.length && $('script').value.trim()) { go(3); return; }
+  go(step + 1);
+};
+document.querySelector('main').addEventListener('input', e => { if (e.target.closest('section')) scheduleSave(); });
+$('srcChips').onclick = e => { const c = e.target.closest('[data-src]'); if (!c) return; src = c.dataset.src; drawAll(); };
+$('suggest').onclick = async () => { const r = await j('/ideas?lang=' + $('lang').value); $('ideas').innerHTML = r.ideas.map(x => `<span class="chip" data-idea="${esc(x)}">${esc(x)}</span>`).join(''); };
+$('ideas').onclick = e => { const c = e.target.closest('[data-idea]'); if (!c) return; $('script').value = c.dataset.idea; if (!$('title').value || $('title').value === t('newTitle')) $('title').value = c.dataset.idea.slice(0, 60); scheduleSave(); };
+$('fmt').onclick = e => { const o = e.target.closest('[data-aspect]'); if (!o) return; P.aspect = o.dataset.aspect; drawFormat(); save(); };
+$('styles').onclick = e => { const o = e.target.closest('[data-style]'); if (!o) return; collect(); P.style_id = o.dataset.style; drawFormat(); save(); };
+// personajes
+$('addChar').onclick = async () => { collect(); P.characters.push({ id:'n' + Math.random().toString(36).slice(2, 9), name:'', description:'', voice:'', image:null, image_rev:0 }); await save(); drawAll(); };
+$('detect').onclick = async () => { try { await save(); say(t('busy'));
+  const r = await post(`/projects/${P.id}/characters/detect`, {});
+  const have = new Set(P.characters.map(c => c.name.toLowerCase()));
+  const nuevos = r.characters.filter(c => !have.has(c.name.toLowerCase()));
+  nuevos.forEach(c => P.characters.push({ id:'n' + Math.random().toString(36).slice(2, 9), ...c, voice:'', image:null, image_rev:0 }));
+  await save(); drawAll(); say(r.characters.length ? `${t('detected')}: ${r.characters.map(c => c.name).join(', ')}` : t('noneDetected'));
+} catch (e) { say(e.message, true); } };
+$('genPortraits').onclick = () => run(() => post(`/projects/${P.id}/characters/images`, {}));
+$('chars').onclick = async e => {
+  const b = e.target.closest('[data-ca]'); if (!b) return; const cid = b.closest('.char').dataset.cid, a = b.dataset.ca; collect();
+  try {
+    if (a === 'del') { P.characters = P.characters.filter(c => c.id !== cid); await save(); drawAll(); }
+    else if (a === 'gen') run(() => post(`/projects/${P.id}/characters/images`, { ids:[cid] }));
+    else if (a === 'lib') { await save(); await post(`/projects/${P.id}/characters/${cid}/to_library`); say(t('saved')); }
+    else if (a === 'up') pickFile('image/png,image/jpeg,image/webp', async f => { try { await save(); await upload(`/projects/${P.id}/characters/${cid}/upload`, f); await reload(); } catch (er) { say(er.message, true); } });
+  } catch (er) { say(er.message, true); }
+};
+$('libOpen').onclick = async () => {
+  if (!$('lib').hidden) { $('lib').hidden = true; return; }
+  const l = await j('/library/characters'); $('lib').hidden = false;
+  $('lib').innerHTML = l.length ? `<div class="chars">${l.map(c => `<div class="row" style="align-items:center">
+    ${c.has_image ? `<img src="${API}/library/characters/${c.id}/image" style="width:56px;height:56px;object-fit:cover;border-radius:8px;flex:0 0 56px">` : ''}
+    <div style="flex:3"><b>${esc(c.name)}</b><div class="hint">${esc(c.description.slice(0, 80))}</div></div>
+    <button class="sm" style="flex:0" data-lu="${c.id}">${t('use')}</button><button class="sm" style="flex:0" data-ld="${c.id}">✕</button></div>`).join('')}</div>` : `<p class="hint">${t('libEmpty')}</p>`;
+};
+$('lib').onclick = async e => {
+  const u = e.target.closest('[data-lu]'), d = e.target.closest('[data-ld]');
+  if (u) { await save(); P = { ...(await post(`/projects/${P.id}/characters/from_library/${u.dataset.lu}`)), has_output:P.has_output }; drawAll(); }
+  if (d) { await j(`/library/characters/${d.dataset.ld}`, { method:'DELETE' }); $('lib').hidden = true; $('libOpen').click(); }
+};
+// escenas
+$('genScenes').onclick = () => { if (P.scenes.length && !confirm(t('confirmGen'))) return;
+  const mode = src === 'idea' && ENG.ollama.available ? 'llm_idea' : 'rules';
+  run(() => post(`/projects/${P.id}/scenes/generate`, { mode, text:$('script').value, count:+$('count').value || 0 })); };
+$('assign').onclick = async () => { await save(); P = { ...(await post(`/projects/${P.id}/characters/assign`)), has_output:P.has_output }; drawAll(); };
+$('imgMiss').onclick = () => run(() => post(`/projects/${P.id}/images`, { only_missing:true }));
+$('addS').onclick = async () => { collect(); P.scenes.push({ id:'n' + Math.random().toString(36).slice(2, 8), text:'', image_prompt:'', duration:0, characters:[], speaker:'narrator', transition:P.scenes.at(-1)?.transition || 'fade' }); await save(); drawAll(); };
+$('scenes').onclick = async e => {
+  const chip = e.target.closest('[data-sc]');
+  if (chip) { collect(); const s = P.scenes.find(x => x.id === chip.closest('.scene').dataset.id); const c = chip.dataset.sc;
+    s.characters = s.characters.includes(c) ? s.characters.filter(x => x !== c) : [...s.characters, c]; chip.classList.toggle('on'); scheduleSave(); return; }
+  const b = e.target.closest('button[data-a]'); if (!b) return;
+  const id = b.closest('.scene').dataset.id, a = b.dataset.a, i = P.scenes.findIndex(s => s.id === id); collect();
+  if (a === 'del') { P.scenes.splice(i, 1); await save(); drawAll(); }
+  else if (a === 'mvu' || a === 'mvd') { const k = a === 'mvu' ? i - 1 : i + 1; [P.scenes[i], P.scenes[k]] = [P.scenes[k], P.scenes[i]]; await save(); drawAll(); }
+  else if (a === 'img') run(() => post(`/projects/${P.id}/images`, { scene_ids:[id] }));
+  else if (a === 'up') pickFile('image/png,image/jpeg,image/webp', async f => { try { await save(); await upload(`/projects/${P.id}/scenes/${id}/upload`, f); await reload(); } catch (er) { say(er.message, true); } });
+  else if (a === 'vid') pickFile('video/mp4,video/quicktime,video/webm,.mkv', async f => { try { await save(); say(t('busy')); await upload(`/projects/${P.id}/scenes/${id}/video`, f); say(''); await reload(); } catch (er) { say(er.message, true); } });
+  else if (a === 'delvid') { await j(`/projects/${P.id}/scenes/${id}/video`, { method:'DELETE' }); await reload(); }
+};
+$('scenes').addEventListener('change', e => { if (e.target.dataset.f === 'speaker') scheduleSave(); });
+// voz
+document.querySelectorAll('[data-vm]').forEach(c => c.onclick = async () => { collect(); P.voice.mode = c.dataset.vm; await save(); drawAll(); });
+$('speed').oninput = () => { $('speedV').textContent = (+$('speed').value).toFixed(2) + 'x'; };
+$('vol').oninput = () => { $('volV').textContent = Math.round($('vol').value * 100) + '%'; };
+['narr', 'vStyle'].forEach(id => $(id).addEventListener('change', scheduleSave));
+$('charVoices').addEventListener('change', scheduleSave);
+$('vPrev').onclick = async () => { try { collect(); say(t('busy'));
+  const r = await fetch(API + '/voice/preview', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ voice:P.voice.narrator, style:P.voice.style, speed:P.voice.speed, text:P.scenes[0]?.text || '' }) });
+  if (!r.ok) throw new Error((await r.json()).detail); const a = $('prevAudio'); a.src = URL.createObjectURL(await r.blob()); a.hidden = false; a.play(); say(''); } catch (e) { say(e.message, true); } };
+$('genVoices').onclick = () => run(() => post(`/projects/${P.id}/voices`, {}));
+// música
+$('mStyles').onclick = e => { const c = e.target.closest('[data-mf]'); if (!c) return; mFilter = c.dataset.mf; drawMusic(); };
+$('mLib').addEventListener('change', e => { if (e.target.name === 'mus') { P.music.id = e.target.value || null; scheduleSave(); } });
+$('mLib').onclick = async e => { const d = e.target.closest('[data-md]'); if (!d) return; await j(`/library/music/${d.dataset.md}`, { method:'DELETE' });
+  if (P.music.id === d.dataset.md) P.music.id = null; libMusic = await j('/library/music'); await save(); drawMusic(); };
+$('mUp').onclick = () => pickFile('audio/*', async f => { try { say(t('busy')); const m = await upload('/library/music', f, { style:mFilter || 'standard' });
+  libMusic = await j('/library/music'); P.music.id = m.id; await save(); drawMusic(); say(''); } catch (e) { say(e.message, true); } });
+$('mVol').oninput = () => { $('mVolV').textContent = Math.round($('mVol').value * 100) + '%'; };
+$('duck').onchange = scheduleSave;
+// exportar
+['res', 'fps', 'quality'].forEach(id => $(id).addEventListener('change', async () => { await save(); refreshPlan(); }));
+$('trAll').onchange = async () => { const v = $('trAll').value; if (!v) return; collect(); P.scenes.forEach(s => { s.transition = v; }); await save(); refreshPlan(); };
+$('build').onclick = () => { $('progCard').hidden = false; run(() => post(`/projects/${P.id}/build`, { images:true, voices:true })); };
+// proyecto
+$('projSel').onchange = () => openProject($('projSel').value);
+const newProject = async () => { const p = await post('/projects', { title:t('newTitle'), aspect:'16:9', lang:ui }); await loadProjects(p.id); };
+$('newP').onclick = newProject; $('newP2').onclick = newProject;
+$('delP').onclick = async () => { if (P && confirm(t('confirmDel'))) { await j('/projects/' + P.id, { method:'DELETE' }); history.replaceState(null, '', '?'); await loadProjects(); } };
+$('lang').addEventListener('change', async () => { collect(); await save(); drawAll(); });
+$('uiLang').onchange = () => { ui = $('uiLang').value; localStorage.setItem('ve_ui', ui); drawAll(); };
+
+(async () => {
+  [ENG, CAT, libMusic] = await Promise.all([j('/engines'), j('/catalog'), j('/library/music')]);
+  i18n(); await loadProjects();
+})();
+</script>
+</body>
+</html>

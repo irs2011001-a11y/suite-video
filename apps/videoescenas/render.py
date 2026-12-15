@@ -13,13 +13,30 @@ from pathlib import Path
 
 import numpy as np
 
-FPS = 30
-SIZES = {"16:9": (1280, 720), "9:16": (720, 1280)}
+FPS = 30                      # se ajusta por render con configure(); solo corre un trabajo a la vez
+SIZES = {"16:9": (1280, 720), "9:16": (720, 1280), "1:1": (720, 720)}
+X264 = ("veryfast", 20)        # (preset, crf) del clip; configure() lo cambia según la calidad
 MOTIONS = ["zoom_in", "zoom_out", "pan_right", "pan_left"]          # ciclo por defecto al crear escenas
 ALL_MOTIONS = ["still"] + MOTIONS + ["parallax_h", "parallax_v", "layers_hop", "layers_idle"]
 EFFECTS = ["none", "breathe", "sway", "float", "shake"]
 PARTICLES = ["none", "snow", "rain", "stars", "bubbles", "fireflies"]
 FADE = 0.3
+
+
+def size_for(aspect: str, res: int = 720) -> tuple[int, int]:
+    """Tamaño de salida: res es el lado corto (720, 1080, 1440)."""
+    if aspect == "9:16":
+        return res, res * 16 // 9 // 2 * 2
+    if aspect == "1:1":
+        return res, res
+    return res * 16 // 9 // 2 * 2, res
+
+
+def configure(aspect: str, res: int, fps: int, preset: str, crf: int) -> None:
+    global FPS, X264
+    FPS = fps
+    X264 = (preset, crf)
+    SIZES[aspect] = size_for(aspect, res)
 
 
 def run(args: list[str]) -> None:
@@ -79,7 +96,7 @@ def _load(path: Path, w: int, h: int, gray: bool = False, extra: str = "") -> np
                  "-pix_fmt", "gray" if gray else "rgb24", "-"], w, h, 1 if gray else 3)
 
 
-def _encode(frames, w: int, h: int, out: Path, crf: int = 16) -> None:
+def _encode(frames, w: int, h: int, out: Path, crf: int = 16) -> None:  # intermedio casi sin pérdida
     p = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
                           "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf),
                           "-pix_fmt", "yuv420p", str(out)], stdin=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -190,12 +207,17 @@ def layers_clip_frames(image: Path, depth: Path, w: int, h: int, n_frames: int, 
 
 # ------------------------------------------------------------------ clip
 def render_clip(image: Path, voice: Path | None, dur: float, motion: str, aspect: str, out: Path,
-                effect: str = "none", particles: str = "none", depth: Path | None = None) -> None:
+                effect: str = "none", particles: str = "none", depth: Path | None = None,
+                video: Path | None = None, fade_in: bool = True, fade_out: bool = True, voice_delay: float = 0) -> None:
+    """video: clip propio que reemplaza la imagen animada (se recorta/repite a la duración)."""
     w, h = SIZES.get(aspect, SIZES["16:9"])
     frames = round(dur * FPS)
     tmp: list[Path] = []
     args = ["ffmpeg", "-y", "-nostdin"]
-    if motion.startswith(("parallax", "layers")):
+    if video and video.exists():
+        args += ["-stream_loop", "-1", "-i", str(video)]
+        chain = (f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1,fps={FPS}[m]")
+    elif motion.startswith(("parallax", "layers")):
         if not depth or not depth.exists():
             raise RuntimeError("Falta el mapa de profundidad para esta animación")
         base = out.with_name("base.mp4")
@@ -223,15 +245,18 @@ def render_clip(image: Path, voice: Path | None, dur: float, motion: str, aspect
         idx += 1
     else:
         chain += ";[m]null[m2]"
-    chain += (f";[m2]fade=t=in:st=0:d={FADE},fade=t=out:st={max(dur - FADE, 0):.3f}:d={FADE},format=yuv420p[v]")
+    fades = ([f"fade=t=in:st=0:d={FADE}"] if fade_in else []) + \
+            ([f"fade=t=out:st={max(dur - FADE, 0):.3f}:d={FADE}"] if fade_out else [])
+    chain += f";[m2]{','.join(fades + ['format=yuv420p'])}[v]"
     if voice and voice.exists():
         args += ["-i", str(voice)]
     else:
         args += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono"]
+    delay = f"adelay={int(voice_delay * 1000)}:all=1," if voice_delay > 0 else ""
     # apad rellena de silencio; -t limita la duración total de la escena
-    args += ["-t", f"{dur:.3f}", "-filter_complex", chain, "-map", "[v]", "-map", f"{idx}:a", "-af", "apad,aresample=44100",
-             "-ac", "2", "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac",
-             "-b:a", "160k", str(out)]
+    args += ["-t", f"{dur:.3f}", "-filter_complex", chain + f";[{idx}:a]{delay}apad,aresample=44100[a]",
+             "-map", "[v]", "-map", "[a]", "-ac", "2", "-r", str(FPS), "-c:v", "libx264", "-preset", X264[0],
+             "-crf", str(X264[1]), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", str(out)]
     try:
         run(args)
     finally:
@@ -247,3 +272,49 @@ def concat(clips: list[Path], out: Path) -> None:
              "-c", "copy", "-movflags", "+faststart", str(out)])
     finally:
         lst.unlink(missing_ok=True)
+
+
+def probe_dur(path: Path) -> float:
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                       capture_output=True, text=True)
+    return float(r.stdout.strip() or 0)
+
+
+def assemble(clips: list[Path], transitions: list[str | None], out: Path, tsec: float = 0.5) -> None:
+    """Une clips con transiciones xfade (transitions[i] = transición entre clip i e i+1; None = corte)."""
+    if len(clips) == 1 or not any(transitions):
+        concat(clips, out)
+        return
+    durs = [probe_dur(c) for c in clips]
+    args = ["ffmpeg", "-y", "-nostdin"]
+    for c in clips:
+        args += ["-i", str(c)]
+    vf, af = [], []
+    vprev, aprev, length = "[0:v]", "[0:a]", durs[0]
+    for i in range(1, len(clips)):
+        tr = transitions[i - 1]
+        d = min(tsec, durs[i - 1] / 2, durs[i] / 2) if tr else 1 / FPS
+        off = max(length - d, 0)
+        vf.append(f"{vprev}[{i}:v]xfade=transition={tr or 'fade'}:duration={d:.3f}:offset={off:.3f}[v{i}]")
+        af.append(f"{aprev}[{i}:a]acrossfade=d={d:.3f}:c1=tri:c2=tri[a{i}]")
+        vprev, aprev, length = f"[v{i}]", f"[a{i}]", length + durs[i] - d
+    n = len(clips) - 1
+    args += ["-filter_complex", ";".join(vf + af), "-map", f"[v{n}]", "-map", f"[a{n}]", "-r", str(FPS),
+             "-c:v", "libx264", "-preset", X264[0], "-crf", str(X264[1]), "-pix_fmt", "yuv420p",
+             "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out)]
+    run(args)
+
+
+def add_music(video: Path, music: Path, out: Path, volume: float = 0.25, duck: bool = True) -> None:
+    """Mezcla música de fondo en bucle; baja sola cuando hay voz (sidechain) y se desvanece al final."""
+    total = probe_dur(video)
+    fo = max(total - 2.0, 0)
+    mus = f"[1:a]volume={volume:.2f},afade=t=out:st={fo:.2f}:d=2,aresample=44100[m]"
+    if duck:
+        mix = (f"[0:a]asplit=2[v1][v2];{mus};[m][v1]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=400[md];"
+               f"[v2][md]amix=inputs=2:duration=first:normalize=0[a]")
+    else:
+        mix = f"{mus};[0:a][m]amix=inputs=2:duration=first:normalize=0[a]"
+    run(["ffmpeg", "-y", "-nostdin", "-i", str(video), "-stream_loop", "-1", "-i", str(music), "-filter_complex", mix,
+         "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", f"{total:.3f}",
+         "-movflags", "+faststart", str(out)])

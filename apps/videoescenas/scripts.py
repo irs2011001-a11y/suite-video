@@ -5,7 +5,7 @@ import json
 import re
 import urllib.request
 
-OLLAMA = "http://localhost:11434"
+OLLAMA = "http://127.0.0.1:11434"   # 127.0.0.1: el rechazo es inmediato (localhost tarda ~2 s en Windows)
 
 
 def split_rules(text: str, max_chars: int = 220) -> list[str]:
@@ -80,3 +80,54 @@ def llm_scenes(mode: str, text: str, lang: str, count: int, model: str) -> list[
     if not out:
         raise RuntimeError("El modelo no devolvió escenas")
     return out
+
+
+def split_count(text: str, n: int) -> list[str]:
+    """Divide en ~n escenas: oraciones repartidas en n grupos de longitud parecida (n=0 → por reglas)."""
+    if n <= 0:
+        return split_rules(text)
+    sents = [s for p in re.split(r"\n\s*\n", text.strip())
+             for s in re.split(r"(?<=[.!?…])\s+", " ".join(p.split())) if s]
+    if not sents:
+        return []
+    n = min(n, len(sents))
+    total = sum(len(s) for s in sents)
+    out, cur, acc = [], [], 0
+    for i, s in enumerate(sents):
+        cur.append(s)
+        acc += len(s)
+        left_sents, left_groups = len(sents) - i - 1, n - len(out) - 1
+        if left_groups > 0 and (acc >= total * (len(out) + 1) / n or left_sents == left_groups):
+            out.append(" ".join(cur))
+            cur = []
+    if cur:
+        out.append(" ".join(cur))
+    return out
+
+
+_STOP = {"El", "La", "Los", "Las", "Un", "Una", "Y", "Pero", "Cuando", "Entonces", "De", "En", "Al", "Del", "Por", "Con",
+         "Era", "Había", "Un", "Ese", "Esa", "Este", "Esta", "Fin", "The", "A", "An", "And", "But", "When", "Then", "Once",
+         "One", "There", "It", "He", "She", "They", "In", "On", "At", "Of", "His", "Her", "Their", "End", "Si", "No", "Sí",
+         "Yo", "Tú", "Él", "Ella", "Ellos", "Mi", "Su", "Sus", "Que", "Qué", "Como", "Cómo", "Hoy", "Ahora", "Luego"}
+
+
+def find_names(text: str, limit: int = 6) -> list[str]:
+    """Sin IA: palabras con mayúscula que se repiten y no van al inicio típico de frase → posibles personajes."""
+    words = re.findall(r"\b[A-ZÁÉÍÓÚÑ][a-záéíóúñü]{2,}\b", text)
+    counts: dict[str, int] = {}
+    for w in words:
+        if w not in _STOP:
+            counts[w] = counts.get(w, 0) + 1
+    return [w for w, c in sorted(counts.items(), key=lambda x: -x[1]) if c >= 2][:limit]
+
+
+def llm_characters(text: str, model: str) -> list[dict]:
+    prompt = ("List the main characters of this story. For each give 'name' and 'description' (English, visual only: "
+              "species/age, colors, clothing; max 20 words). Reply ONLY JSON: {\"characters\":[{\"name\":\"\",\"description\":\"\"}]}"
+              f"\n\nSTORY:\n{text}")
+    body = json.dumps({"model": model, "prompt": prompt, "stream": False, "format": "json"}).encode()
+    req = urllib.request.Request(f"{OLLAMA}/api/generate", body, {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=600) as r:
+        raw = json.load(r)["response"]
+    return [{"name": str(c.get("name", "")).strip(), "description": str(c.get("description", "")).strip()}
+            for c in json.loads(raw).get("characters", []) if str(c.get("name", "")).strip()]

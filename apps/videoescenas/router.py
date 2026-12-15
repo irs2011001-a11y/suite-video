@@ -1,4 +1,6 @@
-"""API Videoescenas: proyecto (guion → escenas) → imágenes IA → voz → render."""
+"""API Videoescenas: proyecto (guion → escenas) → personajes → imágenes IA → voz → música → render.
+
+Lo usan la Guía (guia.html, asistente por pasos) y Studio (studio.html, editor de escenas)."""
 from __future__ import annotations
 
 import json
@@ -7,22 +9,34 @@ import threading
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Body, File, HTTPException, UploadFile
+from fastapi import APIRouter, Body, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from core import common
 
-from . import depth, images, render, scripts, voice
+from . import catalog, depth, images, render, scripts, voice
 
 APP_ID = "videoescenas"
 router = APIRouter(prefix=f"/api/{APP_ID}")
 PROJECTS = common.app_data(APP_ID) / "projects"
 PROJECTS.mkdir(exist_ok=True)
+LIB = common.app_data(APP_ID) / "library"
+(LIB / "characters").mkdir(parents=True, exist_ok=True)
+(LIB / "music").mkdir(parents=True, exist_ok=True)
 JOBS: dict[str, dict] = {}
-_lock = threading.Lock()
-PAD = 0.5       # segundos de aire tras la voz
+PAD = 0.5            # segundos de aire tras la voz
 MIN_DUR = 2.0
+VOICE_DELAY = 0.2    # la voz entra un poco después del inicio de la escena
+IMG_EXT = (".png", ".jpg", ".jpeg", ".webp")
+VID_EXT = (".mp4", ".mov", ".webm", ".mkv")
+AUD_EXT = (".mp3", ".wav", ".ogg", ".m4a", ".aac", ".flac")
+MAX_VIDEO = 300 * 1024 * 1024
+MAX_MUSIC = 60 * 1024 * 1024
+
+
+def _id() -> str:
+    return uuid.uuid4().hex[:8]
 
 
 def pdir(pid: str) -> Path:
@@ -34,31 +48,109 @@ def pdir(pid: str) -> Path:
     return d
 
 
+def new_scene(text: str = "", image_prompt: str = "") -> dict:
+    return {"id": _id(), "text": text, "image_prompt": image_prompt, "duration": 0,
+            "motion": "zoom_in", "effect": "none", "particles": "none", "transition": "fade",
+            "characters": [], "speaker": "narrator",
+            "image": None, "image_rev": 0, "video": None, "video_rev": 0,
+            "voice": None, "voice_rev": 0, "voice_text": "", "voice_key": "", "voice_dur": 0}
+
+
+def new_character(name: str = "", description: str = "") -> dict:
+    return {"id": _id(), "name": name, "description": description, "image": None, "image_rev": 0, "voice": ""}
+
+
+def norm(p: dict) -> dict:
+    """Completa campos nuevos en proyectos antiguos (MVP) sin perder nada."""
+    p.setdefault("style_id", "custom")
+    p.setdefault("scene_count", 0)
+    p.setdefault("guide_step", 0)
+    if "characters" not in p:
+        c = p.get("character") or {}
+        p["characters"] = [new_character(c.get("name", ""), c.get("description", ""))] if (c.get("name") or c.get("description")) else []
+        legacy_ids = [x["id"] for x in p["characters"]]
+        for s in p.get("scenes", []):
+            s.setdefault("characters", list(legacy_ids))
+    p.setdefault("voice", {"mode": "narrator", "narrator": voice.default_voice(p.get("lang", "es")), "style": "standard",
+                           "prompt": "", "speed": 1.0, "volume": 1.0})
+    p.setdefault("music", {"id": None, "style": "standard", "volume": 0.25, "prompt": "", "duck": True})
+    p.setdefault("export", {"resolution": "720", "fps": 30, "quality": "medium"})
+    base = new_scene()
+    for s in p.get("scenes", []):
+        for k, v in base.items():
+            if k != "id":
+                s.setdefault(k, v)
+    c0 = p["characters"][0] if p["characters"] else {"name": "", "description": ""}
+    p["character"] = {"name": c0["name"], "description": c0["description"]}  # compatibilidad con Studio
+    return p
+
+
 def load(pid: str) -> dict:
-    return json.loads((pdir(pid) / "project.json").read_text(encoding="utf-8"))
+    return norm(json.loads((pdir(pid) / "project.json").read_text(encoding="utf-8")))
 
 
 def save(pid: str, p: dict) -> None:
     (PROJECTS / pid / "project.json").write_text(json.dumps(p, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-def new_scene(text: str = "", image_prompt: str = "") -> dict:
-    return {"id": uuid.uuid4().hex[:8], "text": text, "image_prompt": image_prompt, "duration": 0,
-            "motion": "zoom_in", "effect": "none", "particles": "none", "image": None, "image_rev": 0, "voice": None, "voice_rev": 0,
-            "voice_text": "", "voice_dur": 0}
-
-
 def motion_for(i: int) -> str:
     return render.MOTIONS[i % len(render.MOTIONS)]
 
 
+def assign_characters(p: dict, scene: dict) -> list[str]:
+    """Personajes cuyo nombre aparece en el texto de la escena."""
+    low = scene["text"].lower()
+    return [c["id"] for c in p["characters"] if c["name"] and c["name"].lower() in low]
+
+
+def scene_chars(p: dict, s: dict) -> list[dict]:
+    return [c for c in p["characters"] if c["id"] in s.get("characters", [])]
+
+
+def scene_voice(p: dict, s: dict) -> dict:
+    v = p["voice"]
+    vid = v["narrator"]
+    if v["mode"] == "characters" and s.get("speaker") not in (None, "", "narrator"):
+        ch = next((c for c in p["characters"] if c["id"] == s["speaker"]), None)
+        if ch and ch.get("voice"):
+            vid = ch["voice"]
+    return {"voice": vid, "style": v["style"], "speed": v["speed"], "volume": v["volume"]}
+
+
+def voice_key(p: dict, s: dict) -> str:
+    v = scene_voice(p, s)
+    return f"{v['voice']}|{v['style']}|{v['speed']}|{v['volume']}|{s['text']}"
+
+
+def scene_dur(s: dict) -> float:
+    if s["duration"]:
+        return float(s["duration"])
+    if s.get("voice"):
+        return max((s.get("voice_dur") or 0) + VOICE_DELAY + PAD, MIN_DUR)
+    return max(len(s["text"]) / 14 + PAD, MIN_DUR + 1) if s["text"] else 4.0
+
+
+# ---------------------------------------------------------------- catálogo
 @router.get("/engines")
 def engines():
     models = scripts.ollama_models()
     return {"ollama": {"available": models is not None, "models": models or []},
-            "images": {"available": images.available()}, "depth": {"available": images.available()}, "voice": {"available": True, "engine": "Windows SAPI"}}
+            "images": {"available": images.available()}, "depth": {"available": images.available()},
+            "voice": {"available": True, "engine": "Piper" if voice.piper_available() else "Windows SAPI",
+                      "piper": voice.piper_available()}}
 
 
+@router.get("/catalog")
+def get_catalog():
+    return {**catalog.public(), "voices": voice.catalog()}
+
+
+@router.get("/ideas")
+def get_ideas(lang: str = "es"):
+    return {"ideas": catalog.ideas(lang)}
+
+
+# ---------------------------------------------------------------- proyectos
 @router.get("/projects")
 def list_projects():
     out = []
@@ -78,9 +170,10 @@ class NewProject(BaseModel):
 def create_project(req: NewProject):
     pid = uuid.uuid4().hex[:10]
     (PROJECTS / pid).mkdir(parents=True)
-    save(pid, {"id": pid, "title": req.title, "aspect": req.aspect, "lang": req.lang, "seed": 42,
-               "style": images.STYLE_DEFAULT, "character": {"name": "", "description": ""},
-               "script": "", "scenes": []})
+    aspect = req.aspect if req.aspect in render.SIZES else "16:9"
+    save(pid, norm({"id": pid, "title": req.title, "aspect": aspect, "lang": req.lang, "seed": 42,
+                    "style_id": catalog.DEFAULT_STYLE, "style": catalog.style_prompt(catalog.DEFAULT_STYLE),
+                    "characters": [], "script": "", "scenes": []}))
     return load(pid)
 
 
@@ -89,33 +182,91 @@ def get_project(pid: str):
     return {**load(pid), "has_output": (PROJECTS / pid / "output.mp4").exists()}
 
 
+def _num(v, lo: float, hi: float, default: float) -> float:
+    try:
+        return max(lo, min(float(v), hi))
+    except (TypeError, ValueError):
+        return default
+
+
 @router.put("/projects/{pid}")
 def put_project(pid: str, body: dict = Body(...)):
     p = load(pid)
-    for k in ("title", "aspect", "lang", "style", "script"):
+    for k in ("title", "lang", "style", "script"):
         if k in body:
             p[k] = str(body[k])
+    if body.get("aspect") in render.SIZES:
+        p["aspect"] = body["aspect"]
     if "seed" in body:
         p["seed"] = int(body["seed"])
-    if "character" in body:
+    if "scene_count" in body:
+        p["scene_count"] = int(_num(body["scene_count"], 0, 60, 0))
+    if "guide_step" in body:
+        p["guide_step"] = int(_num(body["guide_step"], 0, 10, 0))
+    if "style_id" in body:
+        sid = str(body["style_id"])
+        p["style_id"] = sid if sid in catalog.VISUAL_STYLES or sid == "custom" else catalog.DEFAULT_STYLE
+        if p["style_id"] != "custom":
+            p["style"] = catalog.style_prompt(p["style_id"])
+    if "characters" in body:
+        old = {c["id"]: c for c in p["characters"]}
+        chars = []
+        for c in body["characters"]:
+            base = old.get(c.get("id")) or new_character()
+            chars.append({**base, "name": str(c.get("name", "")), "description": str(c.get("description", "")),
+                          "voice": str(c.get("voice", ""))})
+        for gone in set(old) - {c["id"] for c in chars}:
+            shutil.rmtree(PROJECTS / pid / "characters" / gone, ignore_errors=True)
+        p["characters"] = chars
+    elif "character" in body:  # Studio edita el personaje principal
         c = body["character"] or {}
-        p["character"] = {"name": str(c.get("name", "")), "description": str(c.get("description", ""))}
+        if not p["characters"] and (c.get("name") or c.get("description")):
+            p["characters"] = [new_character()]
+        if p["characters"]:
+            p["characters"][0].update(name=str(c.get("name", "")), description=str(c.get("description", "")))
+    if isinstance(body.get("voice"), dict):
+        v = body["voice"]
+        p["voice"] = {"mode": "characters" if v.get("mode") == "characters" else "narrator",
+                      "narrator": str(v.get("narrator") or p["voice"]["narrator"]),
+                      "style": v.get("style") if v.get("style") in voice.STYLES else "standard",
+                      "prompt": str(v.get("prompt", "")), "speed": _num(v.get("speed"), 0.5, 2.0, 1.0),
+                      "volume": _num(v.get("volume"), 0.0, 2.0, 1.0)}
+    if isinstance(body.get("music"), dict):
+        m = body["music"]
+        mid = m.get("id")
+        p["music"] = {"id": mid if mid and (LIB / "music" / str(mid) / "meta.json").exists() else None,
+                      "style": m.get("style") if m.get("style") in catalog.MUSIC_STYLES else "standard",
+                      "volume": _num(m.get("volume"), 0.0, 1.0, 0.25), "prompt": str(m.get("prompt", "")),
+                      "duck": bool(m.get("duck", True))}
+    if isinstance(body.get("export"), dict):
+        e = body["export"]
+        p["export"] = {"resolution": e.get("resolution") if e.get("resolution") in catalog.RESOLUTIONS else "720",
+                       "fps": int(e.get("fps")) if e.get("fps") in catalog.FPS_OPTIONS else 30,
+                       "quality": e.get("quality") if e.get("quality") in catalog.QUALITY else "medium"}
     if "scenes" in body:
         old = {s["id"]: s for s in p["scenes"]}
+        cids = {c["id"] for c in p["characters"]}
         scenes = []
         for s in body["scenes"]:
             base = old.get(s.get("id")) or new_scene()
-            base = {**base, "text": str(s.get("text", "")), "image_prompt": str(s.get("image_prompt", "")),
-                    "duration": float(s.get("duration") or 0),
-                    "motion": s.get("motion") if s.get("motion") in render.ALL_MOTIONS else base["motion"],
-                    "effect": s.get("effect") if s.get("effect") in render.EFFECTS else "none",
-                    "particles": s.get("particles") if s.get("particles") in render.PARTICLES else "none"}
+            g = lambda k, ok, d: s.get(k) if s.get(k) in ok else base.get(k, d)  # noqa: E731
+            base = {**base, "text": str(s.get("text", base["text"])),
+                    "image_prompt": str(s.get("image_prompt", base["image_prompt"])),
+                    "duration": _num(s.get("duration", base["duration"]) or 0, 0, 120, 0),
+                    "motion": g("motion", render.ALL_MOTIONS, "zoom_in"),
+                    "effect": g("effect", render.EFFECTS, "none"),
+                    "particles": g("particles", render.PARTICLES, "none"),
+                    "transition": g("transition", catalog.TRANSITIONS, "fade")}
+            if isinstance(s.get("characters"), list):
+                base["characters"] = [c for c in s["characters"] if c in cids]
+            if "speaker" in s:
+                base["speaker"] = s["speaker"] if s["speaker"] in cids else "narrator"
             scenes.append(base)
         for gone in set(old) - {s["id"] for s in scenes}:
             shutil.rmtree(PROJECTS / pid / "scenes" / gone, ignore_errors=True)
         p["scenes"] = scenes
     save(pid, p)
-    return p
+    return norm(p)
 
 
 @router.delete("/projects/{pid}")
@@ -126,10 +277,11 @@ def delete_project(pid: str):
 
 
 # ---------------------------------------------------------------- trabajos
-def start_job(pid: str, kind: str, fn) -> dict:
+def start_job(pid: str, kind: str, fn, stages: list[str] | None = None) -> dict:
     if any(j.get("stage") == "running" for j in JOBS.values()):
         raise HTTPException(409, "Ya hay un trabajo en curso; espera a que termine.")
-    st = JOBS[pid] = {"kind": kind, "stage": "running", "progress": 0.0, "message": "Iniciando…", "error": None}
+    st = JOBS[pid] = {"kind": kind, "stage": "running", "progress": 0.0, "message": "Iniciando…", "error": None,
+                      "stages": [{"name": n, "progress": 0.0} for n in (stages or [])], "scenes": {}}
 
     def progress(msg: str, p: float) -> None:
         st.update(message=msg, progress=min(p, 0.99))
@@ -138,6 +290,8 @@ def start_job(pid: str, kind: str, fn) -> dict:
         with common.busy():
             try:
                 fn(progress)
+                for x in st["stages"]:
+                    x["progress"] = 1.0
                 st.update(stage="done", progress=1.0, message="Listo")
             except Exception as e:  # noqa: BLE001
                 st.update(stage="error", error=str(e), message="Error")
@@ -146,16 +300,28 @@ def start_job(pid: str, kind: str, fn) -> dict:
     return st
 
 
+def stage(pid: str, name: str, p: float) -> None:
+    for x in JOBS[pid]["stages"]:
+        if x["name"] == name:
+            x["progress"] = round(min(max(p, 0), 1), 3)
+
+
+def scene_state(pid: str, sid: str, state: str) -> None:
+    JOBS[pid]["scenes"][sid] = state
+
+
 @router.get("/projects/{pid}/job")
 def job(pid: str):
     pdir(pid)
-    return JOBS.get(pid, {"kind": None, "stage": "idle", "progress": 0, "message": "", "error": None})
+    return JOBS.get(pid, {"kind": None, "stage": "idle", "progress": 0, "message": "", "error": None,
+                          "stages": [], "scenes": {}})
 
 
+# ---------------------------------------------------------------- escenas y personajes
 class GenScenes(BaseModel):
     mode: str = "rules"       # rules | llm_idea | llm_script
     text: str = ""
-    count: int = 8
+    count: int = 0            # 0 = automático
     model: str = ""
 
 
@@ -170,7 +336,7 @@ def gen_scenes(pid: str, req: GenScenes):
     def task(progress):
         progress("Creando escenas…", 0.1)
         if req.mode == "rules":
-            parts = scripts.split_rules(req.text)
+            parts = scripts.split_count(req.text, req.count)
             items = []
             for i, t in enumerate(parts):
                 progress("Preparando prompts…", 0.1 + 0.8 * i / max(len(parts), 1))
@@ -178,18 +344,226 @@ def gen_scenes(pid: str, req: GenScenes):
         else:
             model = req.model or scripts.ollama_models()[0]
             items = scripts.llm_scenes("idea" if req.mode == "llm_idea" else "script", req.text, p["lang"],
-                                       req.count, model)
+                                       req.count or 8, model)
         p2 = load(pid)
         for s in p2["scenes"]:
             shutil.rmtree(PROJECTS / pid / "scenes" / s["id"], ignore_errors=True)
-        p2["script"] = req.text
-        p2["scenes"] = [{**new_scene(it["text"], it["image_prompt"]), "motion": motion_for(i)}
-                        for i, it in enumerate(items)]
+        p2["script"] = req.text if req.mode != "llm_idea" else "\n\n".join(it["text"] for it in items)
+        p2["scene_count"] = req.count
+        p2["scenes"] = []
+        for i, it in enumerate(items):
+            s = {**new_scene(it["text"], it["image_prompt"]), "motion": motion_for(i)}
+            s["characters"] = assign_characters(p2, s)
+            p2["scenes"].append(s)
         save(pid, p2)
 
     return start_job(pid, "scenes", task)
 
 
+class Detect(BaseModel):
+    text: str = ""
+
+
+@router.post("/projects/{pid}/characters/detect")
+def detect_characters(pid: str, req: Detect):
+    p = load(pid)
+    text = req.text or p["script"] or "\n".join(s["text"] for s in p["scenes"])
+    if not text.strip():
+        raise HTTPException(400, "Primero escribe el guion")
+    models = scripts.ollama_models()
+    if models:
+        try:
+            return {"engine": "ollama", "characters": scripts.llm_characters(text, models[0])}
+        except Exception:  # noqa: BLE001
+            pass
+    return {"engine": "rules", "characters": [{"name": n, "description": ""} for n in scripts.find_names(text)]}
+
+
+@router.post("/projects/{pid}/characters/assign")
+def reassign_characters(pid: str):
+    """Marca en cada escena los personajes cuyo nombre aparece en su texto."""
+    p = load(pid)
+    for s in p["scenes"]:
+        s["characters"] = assign_characters(p, s)
+    save(pid, p)
+    return p
+
+
+def _char(p: dict, cid: str) -> dict:
+    c = next((x for x in p["characters"] if x["id"] == cid), None)
+    if not c:
+        raise HTTPException(404, "Personaje no existe")
+    return c
+
+
+def _save_upload(file: UploadFile, folder: Path, stem: str, exts: tuple, limit: int) -> str:
+    ext = Path(file.filename or "x").suffix.lower()
+    if ext not in exts:
+        raise HTTPException(400, f"Formato no admitido; usa {', '.join(exts)}")
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.glob(f"{stem}.*"):
+        old.unlink()
+    dst = folder / f"{stem}{ext}"
+    size = 0
+    with open(dst, "wb") as f:
+        while chunk := file.file.read(1 << 20):
+            size += len(chunk)
+            if size > limit:
+                f.close()
+                dst.unlink(missing_ok=True)
+                raise HTTPException(413, f"Archivo demasiado grande (máx. {limit // (1024 * 1024)} MB)")
+            f.write(chunk)
+    return dst.name
+
+
+@router.post("/projects/{pid}/characters/{cid}/upload")
+async def upload_character(pid: str, cid: str, file: UploadFile = File(...)):
+    p = load(pid)
+    c = _char(p, cid)
+    name = _save_upload(file, PROJECTS / pid / "characters" / cid, "image", IMG_EXT, 20 << 20)
+    c.update(image=f"characters/{cid}/{name}", image_rev=c["image_rev"] + 1)
+    save(pid, p)
+    return c
+
+
+@router.post("/projects/{pid}/characters/images")
+def gen_character_images(pid: str, body: dict = Body(default={})):
+    """Retrato de referencia de cada personaje (o de los indicados) con la IA local."""
+    p = load(pid)
+    ids = body.get("ids") or [c["id"] for c in p["characters"]]
+    todo = [c for c in p["characters"] if c["id"] in ids and c["description"].strip()]
+    if not todo:
+        raise HTTPException(400, "Escribe la descripción del personaje primero")
+
+    def task(progress):
+        items = []
+        for c in todo:
+            out = PROJECTS / pid / "characters" / c["id"] / "image.png"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            for old in out.parent.glob("image.*"):
+                old.unlink()
+            items.append({"prompt": images.build_prompt(c, "full body character portrait, standing, facing viewer, simple plain background", p["style"]),
+                          "out": out})
+        progress("Cargando modelo de imágenes…", 0.02)
+        images.generate(items, "1:1", p["seed"], lambda d, n: progress(f"Personaje {d}/{n}", 0.05 + 0.93 * d / n))
+        p2 = load(pid)
+        for c in p2["characters"]:
+            if c["id"] in {x["id"] for x in todo}:
+                c.update(image=f"characters/{c['id']}/image.png", image_rev=c["image_rev"] + 1)
+        save(pid, p2)
+
+    return start_job(pid, "characters", task)
+
+
+# ---------------------------------------------------------------- bibliotecas (compartidas entre proyectos)
+@router.get("/library/characters")
+def lib_characters():
+    out = []
+    for f in sorted((LIB / "characters").glob("*/char.json"), key=lambda x: x.stat().st_mtime, reverse=True):
+        c = json.loads(f.read_text(encoding="utf-8"))
+        img = next(f.parent.glob("image.*"), None)
+        out.append({**c, "id": f.parent.name, "has_image": img is not None})
+    return out
+
+
+@router.post("/projects/{pid}/characters/{cid}/to_library")
+def char_to_library(pid: str, cid: str):
+    p = load(pid)
+    c = _char(p, cid)
+    lid = _id()
+    d = LIB / "characters" / lid
+    d.mkdir(parents=True)
+    (d / "char.json").write_text(json.dumps({"name": c["name"], "description": c["description"], "voice": c.get("voice", "")},
+                                            ensure_ascii=False), encoding="utf-8")
+    if c.get("image"):
+        src = PROJECTS / pid / c["image"]
+        if src.exists():
+            shutil.copy2(src, d / f"image{src.suffix}")
+    return {"id": lid}
+
+
+@router.post("/projects/{pid}/characters/from_library/{lid}")
+def char_from_library(pid: str, lid: str):
+    d = LIB / "characters" / lid
+    if not lid.isalnum() or not (d / "char.json").exists():
+        raise HTTPException(404, "No existe en la biblioteca")
+    p = load(pid)
+    meta = json.loads((d / "char.json").read_text(encoding="utf-8"))
+    c = {**new_character(meta.get("name", ""), meta.get("description", "")), "voice": meta.get("voice", "")}
+    img = next(d.glob("image.*"), None)
+    if img:
+        dst = PROJECTS / pid / "characters" / c["id"]
+        dst.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(img, dst / img.name)
+        c.update(image=f"characters/{c['id']}/{img.name}", image_rev=1)
+    p["characters"].append(c)
+    save(pid, p)
+    return norm(p)
+
+
+@router.delete("/library/characters/{lid}")
+def lib_char_delete(lid: str):
+    if lid.isalnum():
+        shutil.rmtree(LIB / "characters" / lid, ignore_errors=True)
+    return {"ok": True}
+
+
+@router.get("/library/characters/{lid}/image")
+def lib_char_image(lid: str):
+    img = next((LIB / "characters" / lid).glob("image.*"), None) if lid.isalnum() else None
+    if not img:
+        raise HTTPException(404, "Sin imagen")
+    return FileResponse(img)
+
+
+@router.get("/library/music")
+def lib_music():
+    out = []
+    for f in sorted((LIB / "music").glob("*/meta.json"), key=lambda x: x.stat().st_mtime, reverse=True):
+        out.append({**json.loads(f.read_text(encoding="utf-8")), "id": f.parent.name})
+    return out
+
+
+@router.post("/library/music")
+async def lib_music_upload(file: UploadFile = File(...), style: str = Form("standard")):
+    mid = _id()
+    d = LIB / "music" / mid
+    name = _save_upload(file, d, "track", AUD_EXT, MAX_MUSIC)
+    try:
+        dur = voice.duration(d / name)
+    except Exception:  # noqa: BLE001
+        shutil.rmtree(d, ignore_errors=True)
+        raise HTTPException(400, "No se pudo leer el audio")
+    meta = {"name": Path(file.filename or "musica").stem, "style": style if style in catalog.MUSIC_STYLES else "standard",
+            "file": name, "duration": round(dur, 1)}
+    (d / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    return {**meta, "id": mid}
+
+
+@router.get("/library/music/{mid}/file")
+def lib_music_file(mid: str):
+    f = LIB / "music" / mid / "meta.json"
+    if not mid.isalnum() or not f.exists():
+        raise HTTPException(404, "No existe")
+    return FileResponse(f.parent / json.loads(f.read_text(encoding="utf-8"))["file"])
+
+
+@router.delete("/library/music/{mid}")
+def lib_music_delete(mid: str):
+    if mid.isalnum():
+        shutil.rmtree(LIB / "music" / mid, ignore_errors=True)
+    return {"ok": True}
+
+
+def music_path(p: dict) -> Path | None:
+    mid = p["music"].get("id")
+    f = LIB / "music" / str(mid) / "meta.json"
+    if not mid or not f.exists():
+        return None
+    return f.parent / json.loads(f.read_text(encoding="utf-8"))["file"]
+
+
+# ---------------------------------------------------------------- imágenes, videos y voces por escena
 class Select(BaseModel):
     scene_ids: list[str] | None = None
     only_missing: bool = False
@@ -200,32 +574,40 @@ def pick(p: dict, req: Select, key: str) -> list[dict]:
     return [s for s in ss if not (req.only_missing and s.get(key))]
 
 
+def _images_task(pid: str, p: dict, todo: list[dict], progress, lo: float = 0.0, hi: float = 1.0) -> None:
+    items = []
+    for s in todo:
+        out = PROJECTS / pid / "scenes" / s["id"] / "image.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        items.append({"prompt": images.build_prompt(scene_chars(p, s), s["image_prompt"] or s["text"], p["style"]),
+                      "out": out})
+        if pid in JOBS:
+            scene_state(pid, s["id"], "image")
+
+    def cb(d: int, n: int) -> None:
+        progress(f"Imagen {d}/{n} (≈1 min c/u)", lo + (hi - lo) * d / n)
+        if JOBS.get(pid, {}).get("stages"):
+            stage(pid, "images", d / n)
+        if d - 1 < len(todo):
+            p2 = load(pid)
+            for s in p2["scenes"]:
+                if s["id"] == todo[d - 1]["id"]:
+                    s["image"] = f"scenes/{s['id']}/image.png"
+                    s["image_rev"] += 1
+            save(pid, p2)
+            scene_state(pid, todo[d - 1]["id"], "image_done")
+
+    progress(f"Cargando modelo de imágenes… (0/{len(items)})", lo + 0.02 * (hi - lo))
+    images.generate(items, p["aspect"], p["seed"], cb)
+
+
 @router.post("/projects/{pid}/images")
 def gen_images(pid: str, req: Select):
     p = load(pid)
     todo = pick(p, req, "image")
     if not todo:
         raise HTTPException(400, "No hay escenas para generar")
-
-    def task(progress):
-        items = []
-        for s in todo:
-            out = PROJECTS / pid / "scenes" / s["id"] / "image.png"
-            out.parent.mkdir(parents=True, exist_ok=True)
-            items.append({"prompt": images.build_prompt(p["character"], s["image_prompt"] or s["text"], p["style"]),
-                          "out": out})
-        progress(f"Cargando modelo de imágenes… (0/{len(items)})", 0.02)
-        images.generate(items, p["aspect"], p["seed"],
-                        lambda d, n: progress(f"Imagen {d}/{n} (≈1 min c/u)", 0.05 + 0.93 * d / n))
-        p2 = load(pid)
-        ids = {s["id"] for s in todo}
-        for s in p2["scenes"]:
-            if s["id"] in ids:
-                s["image"] = f"scenes/{s['id']}/image.png"
-                s["image_rev"] += 1
-        save(pid, p2)
-
-    return start_job(pid, "images", task)
+    return start_job(pid, "images", lambda progress: _images_task(pid, p, todo, progress))
 
 
 @router.post("/projects/{pid}/scenes/{sid}/upload")
@@ -234,19 +616,59 @@ async def upload_image(pid: str, sid: str, file: UploadFile = File(...)):
     s = next((x for x in p["scenes"] if x["id"] == sid), None)
     if not s:
         raise HTTPException(404, "Escena no existe")
-    ext = Path(file.filename or "i.png").suffix.lower()
-    if ext not in (".png", ".jpg", ".jpeg", ".webp"):
-        raise HTTPException(400, "Usa PNG, JPG o WEBP")
-    d = PROJECTS / pid / "scenes" / sid
-    d.mkdir(parents=True, exist_ok=True)
-    for old in d.glob("image.*"):
-        old.unlink()
-    with open(d / f"image{ext}", "wb") as f:
-        shutil.copyfileobj(file.file, f)
-    s["image"] = f"scenes/{sid}/image{ext}"
+    name = _save_upload(file, PROJECTS / pid / "scenes" / sid, "image", IMG_EXT, 20 << 20)
+    s["image"] = f"scenes/{sid}/{name}"
     s["image_rev"] += 1
     save(pid, p)
     return s
+
+
+@router.post("/projects/{pid}/scenes/{sid}/video")
+async def upload_video(pid: str, sid: str, file: UploadFile = File(...)):
+    p = load(pid)
+    s = next((x for x in p["scenes"] if x["id"] == sid), None)
+    if not s:
+        raise HTTPException(404, "Escena no existe")
+    name = _save_upload(file, PROJECTS / pid / "scenes" / sid, "video", VID_EXT, MAX_VIDEO)
+    s["video"] = f"scenes/{sid}/{name}"
+    s["video_rev"] += 1
+    save(pid, p)
+    return s
+
+
+@router.delete("/projects/{pid}/scenes/{sid}/video")
+def delete_video(pid: str, sid: str):
+    p = load(pid)
+    for s in p["scenes"]:
+        if s["id"] == sid and s.get("video"):
+            (PROJECTS / pid / s["video"]).unlink(missing_ok=True)
+            s["video"] = None
+    save(pid, p)
+    return {"ok": True}
+
+
+def _voices_task(pid: str, p: dict, todo: list[dict], progress, lo: float = 0.0, hi: float = 1.0) -> None:
+    items = []
+    for s in todo:
+        items.append({**scene_voice(p, s), "text": s["text"], "out": str(PROJECTS / pid / "scenes" / s["id"] / "voice.wav")})
+        if pid in JOBS:
+            scene_state(pid, s["id"], "voice")
+
+    def cb(d: int, n: int) -> None:
+        progress(f"Voz {d}/{n}", lo + (hi - lo) * d / n)
+        if JOBS.get(pid, {}).get("stages"):
+            stage(pid, "voices", d / n)
+
+    durs = voice.synth_batch(items, cb)
+    p2 = load(pid)
+    done = {s["id"]: (d, s) for s, d in zip(todo, durs)}
+    for s in p2["scenes"]:
+        if s["id"] in done:
+            d, src = done[s["id"]]
+            s.update(voice=f"scenes/{s['id']}/voice.wav", voice_rev=s["voice_rev"] + 1, voice_dur=round(d, 2),
+                     voice_text=src["text"], voice_key=voice_key(p, src))
+            scene_state(pid, s["id"], "voice_done")
+    save(pid, p2)
 
 
 @router.post("/projects/{pid}/voices")
@@ -255,56 +677,149 @@ def gen_voices(pid: str, req: Select):
     todo = [s for s in pick(p, req, "voice") if s["text"].strip()]
     if not todo:
         raise HTTPException(400, "No hay escenas con texto para narrar")
+    return start_job(pid, "voices", lambda progress: _voices_task(pid, p, todo, progress))
 
-    def task(progress):
-        done = {}
-        for i, s in enumerate(todo):
-            progress(f"Voz {i + 1}/{len(todo)}", 0.02 + 0.96 * i / len(todo))
-            out = PROJECTS / pid / "scenes" / s["id"] / "voice.wav"
-            done[s["id"]] = (voice.synth(s["text"], p["lang"], out), s["text"])
-        p2 = load(pid)
-        for s in p2["scenes"]:
-            if s["id"] in done:
-                s.update(voice=f"scenes/{s['id']}/voice.wav", voice_rev=s["voice_rev"] + 1,
-                         voice_dur=round(done[s["id"]][0], 2), voice_text=done[s["id"]][1])
-        save(pid, p2)
 
-    return start_job(pid, "voices", task)
+class Preview(BaseModel):
+    voice: str
+    style: str = "standard"
+    speed: float = 1.0
+    text: str = ""
+
+
+@router.post("/voice/preview")
+def voice_preview(req: Preview):
+    """Muestra corta de una voz/estilo (se sobrescribe cada vez)."""
+    out = common.app_data(APP_ID) / "preview" / "voice.wav"
+    lang = "en" if req.voice.endswith(":en") or req.voice[6:8] == "en" else "es"
+    text = req.text or ("Hola, así sonará la narración de tu video." if lang == "es" else "Hi, this is how your video narration will sound.")
+    voice.synth_batch([{"text": text[:300], "voice": req.voice, "style": req.style, "speed": req.speed, "out": str(out)}])
+    return FileResponse(out, media_type="audio/wav")
+
+
+# ---------------------------------------------------------------- render y "Crear video"
+def _clips_task(pid: str, p: dict, progress, lo: float, hi: float) -> None:
+    d = PROJECTS / pid
+    scenes = p["scenes"]
+    ex = p["export"]
+    preset, crf = catalog.QUALITY[ex["quality"]]
+    render.configure(p["aspect"], catalog.RESOLUTIONS[ex["resolution"]], int(ex["fps"]), preset, crf)
+    need = [s for s in scenes if not s.get("video") and s["motion"].startswith(("parallax", "layers"))
+            and not (d / "scenes" / s["id"] / f"depth_{s['image_rev']}.png").exists()]
+    span = hi - lo
+    if need:
+        progress("Calculando profundidad (paralaje)…", lo)
+        depth.generate([{"image": d / s["image"], "out": d / "scenes" / s["id"] / f"depth_{s['image_rev']}.png"}
+                        for s in need], lambda k, n: progress(f"Profundidad {k}/{n}", lo + 0.1 * span * k / n))
+    trans = [catalog.TRANSITIONS.get(s.get("transition", "fade"), catalog.TRANSITIONS["fade"])[2] for s in scenes[:-1]]
+    xf = any(trans)
+    clips = []
+    for i, s in enumerate(scenes):
+        progress(f"Renderizando escena {i + 1}/{len(scenes)}", lo + span * (0.1 + 0.75 * i / len(scenes)))
+        if JOBS[pid].get("stages"):
+            stage(pid, "render", i / len(scenes))
+        scene_state(pid, s["id"], "render")
+        clip = d / "scenes" / s["id"] / "clip.mp4"
+        render.render_clip(d / s["image"] if s.get("image") else None, d / s["voice"] if s.get("voice") else None,
+                           scene_dur(s), s["motion"], p["aspect"], clip, effect=s.get("effect", "none"),
+                           particles=s.get("particles", "none"),
+                           depth=d / "scenes" / s["id"] / f"depth_{s['image_rev']}.png",
+                           video=d / s["video"] if s.get("video") else None,
+                           fade_in=(i == 0 or not xf), fade_out=(i == len(scenes) - 1 or not xf),
+                           voice_delay=VOICE_DELAY if s.get("voice") else 0)
+        clips.append(clip)
+        scene_state(pid, s["id"], "done")
+    if JOBS[pid].get("stages"):
+        stage(pid, "render", 1)
+    progress("Uniendo escenas y transiciones…", lo + span * 0.88)
+    mus = music_path(p)
+    joined = d / ("joined.mp4" if mus else "output.mp4")
+    render.assemble(clips, trans, joined, catalog.TRANSITION_SEC)
+    if mus:
+        progress("Mezclando música…", lo + span * 0.96)
+        render.add_music(joined, mus, d / "output.mp4", p["music"]["volume"], p["music"].get("duck", True))
+        joined.unlink(missing_ok=True)
+    if JOBS[pid].get("stages"):
+        stage(pid, "export", 1)
+
+
+def _check_renderable(p: dict, need_images: bool = True) -> None:
+    if not p["scenes"]:
+        raise HTTPException(400, "No hay escenas")
+    if need_images:
+        missing = [i + 1 for i, s in enumerate(p["scenes"]) if not s.get("image") and not s.get("video")]
+        if missing:
+            raise HTTPException(400, f"Faltan imágenes en las escenas: {missing}")
 
 
 @router.post("/projects/{pid}/render")
 def render_project(pid: str):
     p = load(pid)
-    scenes = p["scenes"]
-    if not scenes:
-        raise HTTPException(400, "No hay escenas")
-    missing = [i + 1 for i, s in enumerate(scenes) if not s.get("image")]
-    if missing:
-        raise HTTPException(400, f"Faltan imágenes en las escenas: {missing}")
+    _check_renderable(p)
+    return start_job(pid, "render", lambda progress: _clips_task(pid, p, progress, 0.0, 1.0))
+
+
+def plan(p: dict) -> dict:
+    """Qué falta por hacer y cuánto tardará (aprox., medido en este equipo: i3 sin GPU)."""
+    sc = p["scenes"]
+    imgs = [s for s in sc if not s.get("image") and not s.get("video")]
+    voices = [s for s in sc if s["text"].strip() and (not s.get("voice") or s.get("voice_key") != voice_key(p, s))]
+    ex = p["export"]
+    scale = (catalog.RESOLUTIONS[ex["resolution"]] / 720) ** 2 * ex["fps"] / 30
+    qf = {"draft": 0.5, "medium": 1.0, "high": 1.7, "ultra": 2.8}[ex["quality"]]
+    t_img = (60 + 45 * len(imgs)) if imgs else 0
+    t_voice = (4 + 2.5 * len(voices)) if voices else 0
+    t_render, total_dur = 0.0, 0.0
+    for s in sc:
+        dur = scene_dur(s) if not (s in voices) else max(len(s["text"]) / 14 + PAD, MIN_DUR)
+        total_dur += dur
+        m = s["motion"]
+        per = 9.0 if m.startswith("layers") else 2.5 if m.startswith("parallax") else 1.2
+        if s.get("video"):
+            per = 0.8
+        per += 1.5 if s.get("particles", "none") != "none" else 0
+        t_render += dur * per * scale * qf + (15 if m.startswith(("parallax", "layers")) else 0)
+    trans = any(catalog.TRANSITIONS.get(s.get("transition"), (0, 0, None))[2] for s in sc[:-1])
+    t_join = total_dur * (0.8 * scale * qf if trans else 0.05) + (total_dur * 0.1 if music_path(p) else 0)
+    return {"scenes": len(sc), "missing_images": len(imgs), "voices_todo": len(voices),
+            "characters": len(p["characters"]), "consistent_characters": len([c for c in p["characters"] if c["description"].strip()]),
+            "video_seconds": round(total_dur, 1),
+            "estimate_seconds": round(t_img + t_voice + t_render + t_join),
+            "parts": {"images": round(t_img), "voices": round(t_voice), "render": round(t_render), "join": round(t_join)},
+            "images_available": images.available()}
+
+
+@router.get("/projects/{pid}/plan")
+def get_plan(pid: str):
+    return plan(load(pid))
+
+
+class Build(BaseModel):
+    images: bool = True        # generar imágenes faltantes con IA
+    voices: bool = True        # generar voces faltantes o desactualizadas
+
+
+@router.post("/projects/{pid}/build")
+def build(pid: str, req: Build):
+    """'Crear video': imágenes faltantes → voces → clips por escena → transiciones → música → exportación."""
+    p = load(pid)
+    _check_renderable(p, need_images=False)
+    imgs = [s for s in p["scenes"] if not s.get("image") and not s.get("video")]
+    if imgs and not (req.images and images.available()):
+        raise HTTPException(400, f"Faltan imágenes en las escenas: {[p['scenes'].index(s) + 1 for s in imgs]}")
+    voices = [s for s in p["scenes"] if req.voices and s["text"].strip()
+              and (not s.get("voice") or s.get("voice_key") != voice_key(p, s))]
 
     def task(progress):
-        d = PROJECTS / pid
-        # mapas de profundidad para escenas con paralaje o capas (una sola vez por imagen)
-        need = [s for s in scenes if s["motion"].startswith(("parallax", "layers"))
-                and not (d / "scenes" / s["id"] / f"depth_{s['image_rev']}.png").exists()]
-        if need:
-            progress("Calculando profundidad (paralaje)…", 0.02)
-            depth.generate([{"image": d / s["image"], "out": d / "scenes" / s["id"] / f"depth_{s['image_rev']}.png"}
-                            for s in need], lambda k, n: progress(f"Profundidad {k}/{n}", 0.02 + 0.1 * k / n))
-        clips = []
-        for i, s in enumerate(scenes):
-            progress(f"Renderizando escena {i + 1}/{len(scenes)}", 0.12 + 0.8 * i / len(scenes))
-            vdur = (s.get("voice_dur") or 0) if s.get("voice") else 0
-            dur = s["duration"] or max(vdur + PAD, MIN_DUR)
-            clip = d / "scenes" / s["id"] / "clip.mp4"
-            render.render_clip(d / s["image"], d / s["voice"] if s.get("voice") else None, dur, s["motion"],
-                               p["aspect"], clip, effect=s.get("effect", "none"), particles=s.get("particles", "none"),
-                               depth=d / "scenes" / s["id"] / f"depth_{s['image_rev']}.png")
-            clips.append(clip)
-        progress("Uniendo escenas…", 0.95)
-        render.concat(clips, d / "output.mp4")
+        if imgs:
+            _images_task(pid, p, imgs, progress, 0.0, 0.55)
+        stage(pid, "images", 1)
+        if voices:
+            _voices_task(pid, load(pid), voices, progress, 0.55, 0.62)
+        stage(pid, "voices", 1)
+        _clips_task(pid, load(pid), progress, 0.62, 1.0)
 
-    return start_job(pid, "render", task)
+    return start_job(pid, "build", task, stages=["images", "voices", "render", "export"])
 
 
 @router.get("/projects/{pid}/files/{path:path}")
