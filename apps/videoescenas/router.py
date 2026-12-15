@@ -51,9 +51,15 @@ def pdir(pid: str) -> Path:
 def new_scene(text: str = "", image_prompt: str = "") -> dict:
     return {"id": _id(), "text": text, "image_prompt": image_prompt, "duration": 0,
             "motion": "zoom_in", "effect": "none", "particles": "none", "transition": "fade",
-            "characters": [], "speaker": "narrator",
+            "characters": [], "speaker": "narrator", "intensity": 1.0, "caption": "",
             "image": None, "image_rev": 0, "video": None, "video_rev": 0,
+            "ref": None, "ref_rev": 0, "ref_strength": 0.6, "preview_rev": 0,
+            # voz: voice_id/speed/volume vacíos = los del proyecto; voice_src = tts | upload
+            "voice_id": "", "speed": None, "volume": None, "voice_src": "tts",
             "voice": None, "voice_rev": 0, "voice_text": "", "voice_key": "", "voice_dur": 0}
+
+
+SUBS_DEFAULT = {"enabled": False, "position": "bottom", "size": "m", "look": "outline"}
 
 
 def new_character(name: str = "", description: str = "") -> dict:
@@ -75,6 +81,7 @@ def norm(p: dict) -> dict:
                            "prompt": "", "speed": 1.0, "volume": 1.0})
     p.setdefault("music", {"id": None, "style": "standard", "volume": 0.25, "prompt": "", "duck": True})
     p.setdefault("export", {"resolution": "720", "fps": 30, "quality": "medium"})
+    p.setdefault("subtitles", dict(SUBS_DEFAULT))
     base = new_scene()
     for s in p.get("scenes", []):
         for k, v in base.items():
@@ -114,12 +121,21 @@ def scene_voice(p: dict, s: dict) -> dict:
         ch = next((c for c in p["characters"] if c["id"] == s["speaker"]), None)
         if ch and ch.get("voice"):
             vid = ch["voice"]
-    return {"voice": vid, "style": v["style"], "speed": v["speed"], "volume": v["volume"]}
+    return {"voice": s.get("voice_id") or vid, "style": v["style"],
+            "speed": v["speed"] if s.get("speed") is None else s["speed"],
+            "volume": v["volume"] if s.get("volume") is None else s["volume"]}
 
 
 def voice_key(p: dict, s: dict) -> str:
     v = scene_voice(p, s)
     return f"{v['voice']}|{v['style']}|{v['speed']}|{v['volume']}|{s['text']}"
+
+
+def voice_stale(p: dict, s: dict) -> bool:
+    """La escena necesita (re)generar voz: hay texto y no hay audio subido ni voz al día."""
+    if s.get("voice_src") == "upload" and s.get("voice"):
+        return False
+    return bool(s["text"].strip()) and (not s.get("voice") or s.get("voice_key") != voice_key(p, s))
 
 
 def scene_dur(s: dict) -> float:
@@ -243,6 +259,12 @@ def put_project(pid: str, body: dict = Body(...)):
         p["export"] = {"resolution": e.get("resolution") if e.get("resolution") in catalog.RESOLUTIONS else "720",
                        "fps": int(e.get("fps")) if e.get("fps") in catalog.FPS_OPTIONS else 30,
                        "quality": e.get("quality") if e.get("quality") in catalog.QUALITY else "medium"}
+    if isinstance(body.get("subtitles"), dict):
+        b = body["subtitles"]
+        p["subtitles"] = {"enabled": bool(b.get("enabled")),
+                          "position": b.get("position") if b.get("position") in ("bottom", "middle", "top") else "bottom",
+                          "size": b.get("size") if b.get("size") in ("s", "m", "l") else "m",
+                          "look": b.get("look") if b.get("look") in ("outline", "box") else "outline"}
     if "scenes" in body:
         old = {s["id"]: s for s in p["scenes"]}
         cids = {c["id"] for c in p["characters"]}
@@ -261,6 +283,18 @@ def put_project(pid: str, body: dict = Body(...)):
                 base["characters"] = [c for c in s["characters"] if c in cids]
             if "speaker" in s:
                 base["speaker"] = s["speaker"] if s["speaker"] in cids else "narrator"
+            if "intensity" in s:
+                base["intensity"] = _num(s["intensity"], 0, 2, 1.0)
+            if "caption" in s:
+                base["caption"] = str(s["caption"] or "")
+            if "ref_strength" in s:
+                base["ref_strength"] = _num(s["ref_strength"], 0.25, 0.95, 0.6)
+            if "voice_id" in s:
+                vid = str(s["voice_id"] or "")
+                base["voice_id"] = vid if vid.startswith(("piper:", "sapi:")) else ""
+            for key, lo, hi in (("speed", 0.5, 2.0), ("volume", 0.0, 2.0)):
+                if key in s:
+                    base[key] = None if s[key] in (None, "") else _num(s[key], lo, hi, 1.0)
             scenes.append(base)
         for gone in set(old) - {s["id"] for s in scenes}:
             shutil.rmtree(PROJECTS / pid / "scenes" / gone, ignore_errors=True)
@@ -579,8 +613,10 @@ def _images_task(pid: str, p: dict, todo: list[dict], progress, lo: float = 0.0,
     for s in todo:
         out = PROJECTS / pid / "scenes" / s["id"] / "image.png"
         out.parent.mkdir(parents=True, exist_ok=True)
-        items.append({"prompt": images.build_prompt(scene_chars(p, s), s["image_prompt"] or s["text"], p["style"]),
-                      "out": out})
+        it = {"prompt": images.build_prompt(scene_chars(p, s), s["image_prompt"] or s["text"], p["style"]), "out": out}
+        if s.get("ref") and (PROJECTS / pid / s["ref"]).exists():   # imagen de referencia → img2img
+            it.update(init=PROJECTS / pid / s["ref"], strength=s.get("ref_strength", 0.6))
+        items.append(it)
         if pid in JOBS:
             scene_state(pid, s["id"], "image")
 
@@ -592,6 +628,9 @@ def _images_task(pid: str, p: dict, todo: list[dict], progress, lo: float = 0.0,
             p2 = load(pid)
             for s in p2["scenes"]:
                 if s["id"] == todo[d - 1]["id"]:
+                    for old in (PROJECTS / pid / "scenes" / s["id"]).glob("image.*"):
+                        if old.suffix != ".png":
+                            old.unlink()
                     s["image"] = f"scenes/{s['id']}/image.png"
                     s["image_rev"] += 1
             save(pid, p2)
@@ -647,6 +686,137 @@ def delete_video(pid: str, sid: str):
     return {"ok": True}
 
 
+def _scene(p: dict, sid: str) -> dict:
+    s = next((x for x in p["scenes"] if x["id"] == sid), None)
+    if not s:
+        raise HTTPException(404, "Escena no existe")
+    return s
+
+
+@router.post("/projects/{pid}/scenes/{sid}/reference")
+async def upload_reference(pid: str, sid: str, file: UploadFile = File(...)):
+    """Imagen de referencia: al generar, la IA parte de ella (img2img) en vez de empezar de cero."""
+    p = load(pid)
+    s = _scene(p, sid)
+    name = _save_upload(file, PROJECTS / pid / "scenes" / sid, "ref", IMG_EXT, 20 << 20)
+    s.update(ref=f"scenes/{sid}/{name}", ref_rev=s["ref_rev"] + 1)
+    save(pid, p)
+    return s
+
+
+@router.post("/projects/{pid}/scenes/{sid}/reference/from")
+def reference_from(pid: str, sid: str, body: dict = Body(default={})):
+    """Usa como referencia la imagen actual de la escena o el retrato de un personaje (body.character)."""
+    p = load(pid)
+    s = _scene(p, sid)
+    cid = body.get("character")
+    src_rel = _char(p, cid).get("image") if cid else s.get("image")
+    if not src_rel or not (PROJECTS / pid / src_rel).exists():
+        raise HTTPException(400, "No hay imagen para usar como referencia")
+    src = PROJECTS / pid / src_rel
+    d = PROJECTS / pid / "scenes" / sid
+    for old in d.glob("ref.*"):
+        old.unlink()
+    shutil.copy2(src, d / f"ref{src.suffix}")
+    s.update(ref=f"scenes/{sid}/ref{src.suffix}", ref_rev=s["ref_rev"] + 1)
+    save(pid, p)
+    return s
+
+
+@router.delete("/projects/{pid}/scenes/{sid}/reference")
+def delete_reference(pid: str, sid: str):
+    p = load(pid)
+    s = _scene(p, sid)
+    if s.get("ref"):
+        (PROJECTS / pid / s["ref"]).unlink(missing_ok=True)
+    s["ref"] = None
+    save(pid, p)
+    return s
+
+
+@router.post("/projects/{pid}/scenes/{sid}/audio")
+async def upload_audio(pid: str, sid: str, file: UploadFile = File(...)):
+    """Audio propio (voz grabada) para la escena; no se regenera con TTS."""
+    p = load(pid)
+    s = _scene(p, sid)
+    d = PROJECTS / pid / "scenes" / sid
+    name = _save_upload(file, d, "upload", AUD_EXT, MAX_MUSIC)
+    try:
+        dur = voice.duration(d / name)
+    except Exception:  # noqa: BLE001
+        (d / name).unlink(missing_ok=True)
+        raise HTTPException(400, "No se pudo leer el audio")
+    (d / "voice.wav").unlink(missing_ok=True)
+    s.update(voice=f"scenes/{sid}/{name}", voice_rev=s["voice_rev"] + 1, voice_dur=round(dur, 2),
+             voice_src="upload", voice_text=s["text"], voice_key="upload")
+    save(pid, p)
+    return s
+
+
+@router.delete("/projects/{pid}/scenes/{sid}/audio")
+def delete_audio(pid: str, sid: str):
+    p = load(pid)
+    s = _scene(p, sid)
+    if s.get("voice"):
+        (PROJECTS / pid / s["voice"]).unlink(missing_ok=True)
+    s.update(voice=None, voice_dur=0, voice_src="tts", voice_key="")
+    save(pid, p)
+    return s
+
+
+# ---------------------------------------------------------------- biblioteca de medios (imágenes y videos de todos los proyectos)
+@router.get("/library/media")
+def lib_media(kind: str = "image"):
+    exts = IMG_EXT if kind == "image" else VID_EXT
+    stem = "image" if kind == "image" else "video"
+    found = []
+    for f in PROJECTS.glob(f"*/scenes/*/{stem}.*"):
+        if f.suffix.lower() in exts:
+            found.append(f)
+    if kind == "image":
+        found += [f for f in PROJECTS.glob("*/characters/*/image.*") if f.suffix.lower() in exts]
+        found += [f for f in (LIB / "characters").glob("*/image.*") if f.suffix.lower() in exts]
+    found.sort(key=lambda f: f.stat().st_mtime, reverse=True)
+    base = common.app_data(APP_ID)
+    return [{"src": f.relative_to(base).as_posix(), "size": f.stat().st_size} for f in found[:300]]
+
+
+def _media_path(src: str) -> Path:
+    base = common.app_data(APP_ID).resolve()
+    f = (base / src).resolve()
+    if base not in f.parents or not f.is_file() or f.suffix.lower() not in IMG_EXT + VID_EXT:
+        raise HTTPException(404, "No existe")
+    return f
+
+
+@router.get("/library/media/file")
+def lib_media_file(src: str):
+    return FileResponse(_media_path(src))
+
+
+@router.post("/projects/{pid}/scenes/{sid}/use_media")
+def use_media(pid: str, sid: str, body: dict = Body(...)):
+    """Copia una imagen o video de la biblioteca a la escena."""
+    src = _media_path(str(body.get("src", "")))
+    p = load(pid)
+    s = _scene(p, sid)
+    d = PROJECTS / pid / "scenes" / sid
+    d.mkdir(parents=True, exist_ok=True)
+    is_img = src.suffix.lower() in IMG_EXT
+    stem = "image" if is_img else "video"
+    dst = d / f"{stem}{src.suffix.lower()}"
+    if src.resolve() != dst.resolve():
+        for old in d.glob(f"{stem}.*"):
+            old.unlink()
+        shutil.copy2(src, dst)
+    if is_img:
+        s.update(image=f"scenes/{sid}/{dst.name}", image_rev=s["image_rev"] + 1)
+    else:
+        s.update(video=f"scenes/{sid}/{dst.name}", video_rev=s["video_rev"] + 1)
+    save(pid, p)
+    return s
+
+
 def _voices_task(pid: str, p: dict, todo: list[dict], progress, lo: float = 0.0, hi: float = 1.0) -> None:
     items = []
     for s in todo:
@@ -665,8 +835,10 @@ def _voices_task(pid: str, p: dict, todo: list[dict], progress, lo: float = 0.0,
     for s in p2["scenes"]:
         if s["id"] in done:
             d, src = done[s["id"]]
+            for old in (PROJECTS / pid / "scenes" / s["id"]).glob("upload.*"):
+                old.unlink()
             s.update(voice=f"scenes/{s['id']}/voice.wav", voice_rev=s["voice_rev"] + 1, voice_dur=round(d, 2),
-                     voice_text=src["text"], voice_key=voice_key(p, src))
+                     voice_text=src["text"], voice_key=voice_key(p, src), voice_src="tts")
             scene_state(pid, s["id"], "voice_done")
     save(pid, p2)
 
@@ -698,19 +870,70 @@ def voice_preview(req: Preview):
 
 
 # ---------------------------------------------------------------- render y "Crear video"
+def render_scene(pid: str, p: dict, s: dict, clip: Path, fade_in: bool = True, fade_out: bool = True) -> None:
+    """Un clip de escena con su animación, intensidad, voz y subtítulos (render.configure ya aplicado)."""
+    d = PROJECTS / pid
+    dur = scene_dur(s)
+    has_voice = bool(s.get("voice")) and (d / s["voice"]).exists()
+    subs = None
+    sub_cfg = p.get("subtitles", SUBS_DEFAULT)
+    text = (s.get("caption") or s["text"]).strip()
+    if sub_cfg.get("enabled") and text:
+        start = VOICE_DELAY if has_voice else 0.2
+        end = start + s["voice_dur"] if has_voice and s.get("voice_dur") else dur - 0.3
+        subs = {"text": text, "start": start, "end": end, "style": sub_cfg}
+    gain = 1.0
+    if s.get("voice_src") == "upload":   # el TTS ya trae el volumen aplicado; el audio subido no
+        gain = scene_voice(p, s)["volume"]
+    render.render_clip(d / s["image"] if s.get("image") else None, d / s["voice"] if has_voice else None,
+                       dur, s["motion"], p["aspect"], clip, effect=s.get("effect", "none"),
+                       particles=s.get("particles", "none"),
+                       depth=d / "scenes" / s["id"] / f"depth_{s['image_rev']}.png",
+                       video=d / s["video"] if s.get("video") else None,
+                       fade_in=fade_in, fade_out=fade_out, voice_delay=VOICE_DELAY if has_voice else 0,
+                       intensity=s.get("intensity", 1.0), voice_gain=gain, subs=subs)
+
+
+def _ensure_depth(pid: str, scenes: list[dict], progress, lo: float, hi: float) -> None:
+    d = PROJECTS / pid
+    need = [s for s in scenes if not s.get("video") and s["motion"].startswith(("parallax", "layers"))
+            and not (d / "scenes" / s["id"] / f"depth_{s['image_rev']}.png").exists()]
+    if need:
+        progress("Calculando profundidad (paralaje)…", lo)
+        depth.generate([{"image": d / s["image"], "out": d / "scenes" / s["id"] / f"depth_{s['image_rev']}.png"}
+                        for s in need], lambda k, n: progress(f"Profundidad {k}/{n}", lo + (hi - lo) * k / n))
+
+
+@router.post("/projects/{pid}/scenes/{sid}/preview")
+def preview_scene(pid: str, sid: str):
+    """Vista previa rápida de una escena (720p, calidad borrador) en scenes/<sid>/preview.mp4."""
+    p = load(pid)
+    s = _scene(p, sid)
+    if not s.get("image") and not s.get("video"):
+        raise HTTPException(400, "La escena no tiene imagen ni video")
+
+    def task(progress):
+        render.configure(p["aspect"], 720, 30, *catalog.QUALITY["draft"])
+        _ensure_depth(pid, [s], progress, 0.0, 0.4)
+        progress("Renderizando vista previa…", 0.45)
+        render_scene(pid, p, s, PROJECTS / pid / "scenes" / sid / "preview.mp4")
+        p2 = load(pid)
+        for x in p2["scenes"]:
+            if x["id"] == sid:
+                x["preview_rev"] = x.get("preview_rev", 0) + 1
+        save(pid, p2)
+
+    return start_job(pid, "preview", task)
+
+
 def _clips_task(pid: str, p: dict, progress, lo: float, hi: float) -> None:
     d = PROJECTS / pid
     scenes = p["scenes"]
     ex = p["export"]
     preset, crf = catalog.QUALITY[ex["quality"]]
     render.configure(p["aspect"], catalog.RESOLUTIONS[ex["resolution"]], int(ex["fps"]), preset, crf)
-    need = [s for s in scenes if not s.get("video") and s["motion"].startswith(("parallax", "layers"))
-            and not (d / "scenes" / s["id"] / f"depth_{s['image_rev']}.png").exists()]
     span = hi - lo
-    if need:
-        progress("Calculando profundidad (paralaje)…", lo)
-        depth.generate([{"image": d / s["image"], "out": d / "scenes" / s["id"] / f"depth_{s['image_rev']}.png"}
-                        for s in need], lambda k, n: progress(f"Profundidad {k}/{n}", lo + 0.1 * span * k / n))
+    _ensure_depth(pid, scenes, progress, lo, lo + 0.1 * span)
     trans = [catalog.TRANSITIONS.get(s.get("transition", "fade"), catalog.TRANSITIONS["fade"])[2] for s in scenes[:-1]]
     xf = any(trans)
     clips = []
@@ -720,13 +943,7 @@ def _clips_task(pid: str, p: dict, progress, lo: float, hi: float) -> None:
             stage(pid, "render", i / len(scenes))
         scene_state(pid, s["id"], "render")
         clip = d / "scenes" / s["id"] / "clip.mp4"
-        render.render_clip(d / s["image"] if s.get("image") else None, d / s["voice"] if s.get("voice") else None,
-                           scene_dur(s), s["motion"], p["aspect"], clip, effect=s.get("effect", "none"),
-                           particles=s.get("particles", "none"),
-                           depth=d / "scenes" / s["id"] / f"depth_{s['image_rev']}.png",
-                           video=d / s["video"] if s.get("video") else None,
-                           fade_in=(i == 0 or not xf), fade_out=(i == len(scenes) - 1 or not xf),
-                           voice_delay=VOICE_DELAY if s.get("voice") else 0)
+        render_scene(pid, p, s, clip, fade_in=(i == 0 or not xf), fade_out=(i == len(scenes) - 1 or not xf))
         clips.append(clip)
         scene_state(pid, s["id"], "done")
     if JOBS[pid].get("stages"):
@@ -763,7 +980,7 @@ def plan(p: dict) -> dict:
     """Qué falta por hacer y cuánto tardará (aprox., medido en este equipo: i3 sin GPU)."""
     sc = p["scenes"]
     imgs = [s for s in sc if not s.get("image") and not s.get("video")]
-    voices = [s for s in sc if s["text"].strip() and (not s.get("voice") or s.get("voice_key") != voice_key(p, s))]
+    voices = [s for s in sc if voice_stale(p, s)]
     ex = p["export"]
     scale = (catalog.RESOLUTIONS[ex["resolution"]] / 720) ** 2 * ex["fps"] / 30
     qf = {"draft": 0.5, "medium": 1.0, "high": 1.7, "ultra": 2.8}[ex["quality"]]
@@ -807,8 +1024,7 @@ def build(pid: str, req: Build):
     imgs = [s for s in p["scenes"] if not s.get("image") and not s.get("video")]
     if imgs and not (req.images and images.available()):
         raise HTTPException(400, f"Faltan imágenes en las escenas: {[p['scenes'].index(s) + 1 for s in imgs]}")
-    voices = [s for s in p["scenes"] if req.voices and s["text"].strip()
-              and (not s.get("voice") or s.get("voice_key") != voice_key(p, s))]
+    voices = [s for s in p["scenes"] if req.voices and voice_stale(p, s)]
 
     def task(progress):
         if imgs:

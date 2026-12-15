@@ -35,7 +35,8 @@ def generate(items: list[dict], aspect: str, seed: int, progress) -> None:
     if not available():
         raise RuntimeError("Entorno de IA de imágenes no instalado (data/spike/venv). Sube imágenes propias.")
     w, h = SIZES.get(aspect, SIZES["16:9"])
-    jobs = [{"prompt": i["prompt"], "out": str(i["out"]), "seed": seed, "w": w, "h": h} for i in items]
+    jobs = [{"prompt": i["prompt"], "out": str(i["out"]), "seed": seed, "w": w, "h": h,
+             **({"init": str(i["init"]), "strength": i.get("strength", 0.6)} if i.get("init") else {})} for i in items]
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
         json.dump(jobs, f)
         jf = f.name

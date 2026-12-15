@@ -67,7 +67,7 @@ Por escena: `motion` (still, zoom_in, zoom_out, pan_right, pan_left, parallax_h,
 ## Especificación Guía / Studio (usuario, 2026-12-14)
 - **Guía** (asistente): idea o guion → ideas sugeridas → formato 16:9 / 9:16 / 1:1 → nº de escenas → estilo visual (lista de ~29) → personajes (desde guion, subir, biblioteca) → organizador de escenas (prompt, personajes, voz, añadir) → voz (narrador o por personaje; estilos estándar, amigable, profesional, energético, calmado, dramático, educativo, podcast; prompt opcional) → música (subida/biblioteca; estilos; generada = no viable en CPU) → resumen (escenas, duración, personajes, tiempo estimado) → "Crear video" con progreso por etapa y por escena → exportar 720p/1080p/2K, 24/30/60 FPS, calidad borrador/media/alta/ultra.
 - **Studio** (editor): formato, panel de escenas con selector de imagen/video, voces (velocidad, volumen, sincronizar), guion propio, subtítulos, capas de texto e imagen con animación y tiempos, efectos con intensidad y "sincronizar todo", transiciones, vista previa con línea de tiempo, exportar.
-- Fases: 1 Guía ✅ · 2 Studio básico · 3 Studio avanzado (capas, línea de tiempo) · 4 Extras (Ollama, upscale, IP-Adapter, subtítulos).
+- Fases: 1 Guía ✅ · 2 Studio básico ✅ · 3 Studio avanzado (capas, línea de tiempo) · 4 Extras (Ollama, upscale, IP-Adapter, subtítulos).
 
 ## Fase 1 implementada (2026-12-14)
 - `static/index.html` = portada con tarjetas Guía / Studio + proyectos recientes; `guia.html` asistente de 6 pasos; `studio.html` = editor MVP (+1:1, transición por escena).
@@ -79,3 +79,12 @@ Por escena: `motion` (still, zoom_in, zoom_out, pan_right, pan_left, parallax_h,
 - `/build` = imágenes faltantes → voces desactualizadas → clips → transiciones → música; `/plan` estima tiempo (medido: 3 escenas 720p borrador 34 s; 1080p ≈ 60 s).
 - Sin Ollama: escenas por reglas con nº objetivo (`split_count`), personajes por nombres repetidos (`find_names`). Idea→guion requiere Ollama.
 - Limitación conocida: Argos traduce nombres en el prompt (Luna → Moon).
+
+## Fase 2 implementada (2026-12-15): Studio básico
+- `studio.html` rediseñado: lista de escenas (izq.), vista previa + "Crear y exportar" + guion (centro), panel por escena con pestañas Imagen / Video / Voz / Texto / Animación (der.). Biblioteca de medios en modal.
+- Movimientos nuevos (`render.py`): slide_up/down, ken_burns, drift, tilt, rotate3d (`perspective` eval=frame), pulse, vortex, bounce. Escena `intensity` 0–2 escala movimiento y efecto. Giros: zoompan a tamaño × `_cover(θ)` → `rotate` → `crop` (sin esquinas negras).
+- Subtítulos quemados: ASS por clip (libass, `subtitles=subs.ass` con cwd = carpeta del clip), troceo por puntuación y tiempo proporcional a caracteres dentro de la voz. Proyecto `subtitles{enabled,position,size,look}`; escena `caption` (vacío = narración).
+- Voz por escena: `voice_id`, `speed`, `volume` (null = del proyecto) + "Sincronizar a todas"; audio propio `upload.*` (`voice_src=upload`, no se regenera; volumen aplicado en render).
+- Imagen de referencia: `ref` + `ref_strength` → img2img SD-Turbo (`imgworker.py`, 4 pasos × fuerza). Fuentes: subir, imagen actual, retrato de personaje. ~3-4 min la primera (carga de modelo).
+- Endpoints: `scenes/{sid}/reference` (POST/DELETE), `reference/from`, `audio` (POST/DELETE), `preview` (720p borrador, ~6 s), `use_media`; `library/media?kind=image|video` + `library/media/file?src=`.
+- "Aplicar a todas" para movimiento+intensidad, efecto+partículas, transición, duración y voz.

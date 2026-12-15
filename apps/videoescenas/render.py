@@ -1,13 +1,15 @@
 """Render: cada escena = imagen animada (cámara + efecto + partículas, o paralaje 2.5D) + voz, con fundido; luego concat.
 
 Animaciones (todas locales y gratuitas, solo FFmpeg + numpy):
-- motion:    still | zoom_in | zoom_out | pan_right | pan_left | parallax_h | parallax_v | layers_hop | layers_idle
-             (parallax_* y layers_* requieren mapa de profundidad)
+- motion:    still | zoom_in | zoom_out | pan_right | pan_left | slide_up | slide_down | ken_burns | drift | tilt |
+             rotate3d | pulse | vortex | bounce | parallax_h | parallax_v | layers_hop | layers_idle
+             (parallax_* y layers_* requieren mapa de profundidad). Todas aceptan intensidad 0–2.
 - effect:    none | breathe | sway | float | shake   (se suma al movimiento de cámara)
 - particles: none | snow | rain | stars | bubbles | fireflies   (capa superpuesta con mezcla "screen")
 """
 from __future__ import annotations
 
+import math
 import subprocess
 from pathlib import Path
 
@@ -17,7 +19,8 @@ FPS = 30                      # se ajusta por render con configure(); solo corre
 SIZES = {"16:9": (1280, 720), "9:16": (720, 1280), "1:1": (720, 720)}
 X264 = ("veryfast", 20)        # (preset, crf) del clip; configure() lo cambia según la calidad
 MOTIONS = ["zoom_in", "zoom_out", "pan_right", "pan_left"]          # ciclo por defecto al crear escenas
-ALL_MOTIONS = ["still"] + MOTIONS + ["parallax_h", "parallax_v", "layers_hop", "layers_idle"]
+ALL_MOTIONS = (["still"] + MOTIONS + ["slide_up", "slide_down", "ken_burns", "drift", "tilt", "rotate3d", "pulse",
+                                      "vortex", "bounce", "parallax_h", "parallax_v", "layers_hop", "layers_idle"])
 EFFECTS = ["none", "breathe", "sway", "float", "shake"]
 PARTICLES = ["none", "snow", "rain", "stars", "bubbles", "fireflies"]
 FADE = 0.3
@@ -39,47 +42,148 @@ def configure(aspect: str, res: int, fps: int, preset: str, crf: int) -> None:
     SIZES[aspect] = size_for(aspect, res)
 
 
-def run(args: list[str]) -> None:
-    r = subprocess.run(args, capture_output=True, text=True, errors="replace")
+def run(args: list[str], cwd: Path | None = None) -> None:
+    r = subprocess.run(args, capture_output=True, text=True, errors="replace", cwd=cwd)
     if r.returncode != 0:
         raise RuntimeError(r.stderr[-1500:])
 
 
 # ------------------------------------------------------------------ cámara + efecto (zoompan)
-def _camera(motion: str, n: int) -> tuple[str, str, str]:
+def _camera(motion: str, n: int, k: float = 1.0) -> tuple[str, str, str]:
+    """(zoom, x, y) de zoompan. k = intensidad (0 = quieto, 1 = normal, 2 = el doble)."""
     cx, cy = "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
+    f, p = FPS, f"(on/{n})"
     if motion == "zoom_out":
-        return f"1.15-0.15*on/{n}", cx, cy
-    if motion == "pan_right":
-        return "1.12", f"(iw-iw/zoom)*on/{n}", cy
-    if motion == "pan_left":
-        return "1.12", f"(iw-iw/zoom)*(1-on/{n})", cy
-    if motion == "still":
+        return f"1+{0.15 * k:.4f}*(1-{p})", cx, cy
+    if motion in ("pan_right", "pan_left", "slide_up", "slide_down"):
+        z = f"{1 + 0.12 * k:.4f}"
+        prog = p if motion in ("pan_right", "slide_down") else f"(1-{p})"
+        return (z, f"(iw-iw/zoom)*{prog}", cy) if motion.startswith("pan") else (z, cx, f"(ih-ih/zoom)*{prog}")
+    if motion == "ken_burns":   # acercamiento hacia un punto descentrado con leve paneo
+        return f"1+{0.2 * k:.4f}*{p}", f"(iw-iw/zoom)*(0.25+0.5*{p})", f"(ih-ih/zoom)*(0.7-0.4*{p})"
+    if motion == "drift":       # deriva lenta tipo Lissajous
+        return (f"{1 + 0.08 * k:.4f}", f"(iw-iw/zoom)*(0.5+0.45*sin(2*PI*on/{f * 9}))",
+                f"(ih-ih/zoom)*(0.5+0.45*sin(2*PI*on/{f * 13}+1))")
+    if motion == "pulse":       # latido
+        return f"1.01+{0.05 * k:.4f}*pow(abs(sin(PI*on/{f * 0.9})),3)", cx, cy
+    if motion == "bounce":      # rebote
+        return (f"{1 + 0.1 * k:.4f}", cx, f"{cy}+(ih-ih/zoom)/2*0.9*(2*abs(sin(PI*on/{f}))-1)")
+    if motion == "vortex":      # acerca mientras gira (el giro va en _post)
+        return f"1+{0.2 * k:.4f}*{p}", cx, cy
+    if motion in ("still", "tilt", "rotate3d"):
         return "1", cx, cy
-    return f"1+0.15*on/{n}", cx, cy  # zoom_in
+    return f"1+{0.15 * k:.4f}*{p}", cx, cy  # zoom_in
 
 
-def _effect(effect: str) -> tuple[str, str, str]:
+def _effect(effect: str, k: float = 1.0) -> tuple[str, str, str]:
     """Términos (zoom, x, y) que se suman a la cámara."""
     f = FPS
     if effect == "breathe":
-        return f"0.022*sin(2*PI*on/{f * 3})", "0", "0"
+        return f"{0.022 * k:.4f}*sin(2*PI*on/{f * 3})", "0", "0"
     if effect == "float":
-        return "0", "0", f"ih*0.014*sin(2*PI*on/{f * 3.5})"
+        return "0", "0", f"ih*{0.014 * k:.4f}*sin(2*PI*on/{f * 3.5})"
     if effect == "sway":
-        return "0", f"iw*0.010*sin(2*PI*on/{f * 4})", "0"
+        return "0", f"iw*{0.010 * k:.4f}*sin(2*PI*on/{f * 4})", "0"
     if effect == "shake":
-        return ("0", f"iw*0.004*(sin(2*PI*on/{f}*5.3)+0.6*sin(2*PI*on/{f}*9.1))",
-                f"ih*0.004*(sin(2*PI*on/{f}*6.7)+0.6*sin(2*PI*on/{f}*10.3))")
+        a = 0.004 * k
+        return ("0", f"iw*{a:.4f}*(sin(2*PI*on/{f}*5.3)+0.6*sin(2*PI*on/{f}*9.1))",
+                f"ih*{a:.4f}*(sin(2*PI*on/{f}*6.7)+0.6*sin(2*PI*on/{f}*10.3))")
     return "0", "0", "0"
 
 
-def _zoompan(motion: str, effect: str, frames: int, w: int, h: int) -> str:
+def _zoompan(motion: str, effect: str, frames: int, w: int, h: int, k: float = 1.0) -> str:
     n = max(frames, 2)
-    z0, x0, y0 = _camera(motion, n)
-    ze, xe, ye = _effect(effect)
-    bump = 0.07 if effect != "none" else 0     # margen para que el efecto no muestre bordes
+    z0, x0, y0 = _camera(motion, n, k)
+    ze, xe, ye = _effect(effect, k)
+    bump = round(0.07 * min(k, 1.5), 3) if effect != "none" else 0     # margen para que el efecto no muestre bordes
     return f"zoompan=z='({z0})+{bump}+({ze})':x='({x0})+({xe})':y='({y0})+({ye})':d={n}:s={w}x{h}:fps={FPS}"
+
+
+def _cover(theta: float, w: int, h: int) -> float:
+    """Escala necesaria para que un cuadro girado theta radianes cubra el encuadre sin esquinas negras."""
+    r = max(w / h, h / w)
+    return math.cos(theta) + r * math.sin(theta) + 0.01
+
+
+def _rot_chain(motion: str, effect: str, k: float, dur: float, w: int, h: int) -> tuple[float, str]:
+    """Giros que zoompan no puede hacer. Devuelve (escala del zoompan, filtros a aplicar después)."""
+    parts, theta = [], 0.0
+    if motion == "tilt":
+        theta = 0.06 * k
+        parts.append(f"rotate=a='{theta:.4f}*sin(2*PI*t/5)':c=black")
+    elif motion == "vortex":
+        theta = 0.18 * k
+        parts.append(f"rotate=a='{theta:.4f}*t/{max(dur, 0.1):.3f}':c=black")
+    elif effect == "sway":
+        theta = 0.02 * k
+        parts.append(f"rotate=a='{theta:.4f}*sin(2*PI*t/4)':c=black")
+    if motion == "rotate3d":    # giro en Y simulado: un lado se acerca y el otro se aleja
+        d = h * 0.07 * k
+        s = f"sin(2*PI*on/{FPS * 6})"
+        parts.append(f"perspective=x0=0:y0='{d:.1f}*(1+{s})/2':x1=W:y1='{d:.1f}*(1-{s})/2':"
+                     f"x2=0:y2='H-{d:.1f}*(1+{s})/2':x3=W:y3='H-{d:.1f}*(1-{s})/2':eval=frame")
+    if theta <= 0 or not parts:
+        return 1.0, ",".join(parts)
+    S = _cover(theta, w, h)
+    return S, ",".join(parts) + f",crop={w}:{h}"
+
+
+# ------------------------------------------------------------------ subtítulos (ASS quemados con libass)
+def _ass_time(t: float) -> str:
+    t = max(t, 0)
+    return f"{int(t // 3600)}:{int(t % 3600 // 60):02d}:{t % 60:05.2f}"
+
+
+def chunk_caption(text: str, max_chars: int) -> list[str]:
+    """Parte el texto en frases cortas para subtítulos (por puntuación y luego por palabras)."""
+    import re
+    out: list[str] = []
+    for part in re.split(r"(?<=[.!?¡¿;:,])\s+", " ".join(text.split())):
+        words, cur = part.split(), ""
+        for wd in words:
+            if cur and len(cur) + 1 + len(wd) > max_chars:
+                out.append(cur)
+                cur = wd
+            else:
+                cur = f"{cur} {wd}".strip()
+        if cur:
+            out.append(cur)
+    # une trozos muy cortos con el siguiente
+    merged: list[str] = []
+    for c in out:
+        if merged and len(merged[-1]) < max_chars * 0.35 and len(merged[-1]) + 1 + len(c) <= max_chars:
+            merged[-1] += " " + c
+        else:
+            merged.append(c)
+    return merged
+
+
+def write_ass(path: Path, text: str, start: float, end: float, w: int, h: int, style: dict) -> None:
+    """style: {position: bottom|middle|top, size: s|m|l, look: outline|box}."""
+    base = min(w, h)
+    fs = round(base * {"s": 0.050, "m": 0.062, "l": 0.078}.get(style.get("size", "m"), 0.062))
+    align = {"top": 8, "middle": 5}.get(style.get("position", "bottom"), 2)
+    box = style.get("look") == "box"
+    border, outline, shadow = (3, max(fs // 6, 2), 0) if box else (1, max(fs // 12, 2), 1)
+    back = "&H60000000" if box else "&H80000000"
+    max_chars = 30 if w < h else 42
+    chunks = chunk_caption(text, max_chars * 2 if w >= h else max_chars + 10)
+    total = sum(len(c) for c in chunks) or 1
+    lines, t = [], start
+    for c in chunks:
+        d = (end - start) * len(c) / total
+        lines.append(f"Dialogue: 0,{_ass_time(t)},{_ass_time(t + d)},Default,,0,0,0,,{c.replace(chr(10), ' ')}")
+        t += d
+    path.write_text(
+        "[Script Info]\nScriptType: v4.00+\nWrapStyle: 0\nScaledBorderAndShadow: yes\n"
+        f"PlayResX: {w}\nPlayResY: {h}\n\n[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
+        "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, "
+        "MarginV, Encoding\n"
+        f"Style: Default,Arial,{fs},&H00FFFFFF,&H00FFFFFF,{'&H60000000' if box else '&H00000000'},{back},1,0,0,0,100,100,0,0,"
+        f"{border},{outline},{shadow},{align},{int(w * 0.06)},{int(w * 0.06)},{int(h * 0.07)},1\n\n"
+        "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+        + "\n".join(lines) + "\n", encoding="utf-8")
 
 
 # ------------------------------------------------------------------ utilidades raw
@@ -208,9 +312,14 @@ def layers_clip_frames(image: Path, depth: Path, w: int, h: int, n_frames: int, 
 # ------------------------------------------------------------------ clip
 def render_clip(image: Path, voice: Path | None, dur: float, motion: str, aspect: str, out: Path,
                 effect: str = "none", particles: str = "none", depth: Path | None = None,
-                video: Path | None = None, fade_in: bool = True, fade_out: bool = True, voice_delay: float = 0) -> None:
-    """video: clip propio que reemplaza la imagen animada (se recorta/repite a la duración)."""
+                video: Path | None = None, fade_in: bool = True, fade_out: bool = True, voice_delay: float = 0,
+                intensity: float = 1.0, voice_gain: float = 1.0, subs: dict | None = None) -> None:
+    """video: clip propio que reemplaza la imagen animada (se recorta/repite a la duración).
+    subs: {text, start, end, style} subtítulos quemados en el clip."""
     w, h = SIZES.get(aspect, SIZES["16:9"])
+    k = max(0.0, min(float(intensity), 2.0))
+    out = Path(out).resolve()   # ffmpeg corre con cwd = carpeta del clip (subtítulos)
+    image, voice, video, depth = (Path(x).resolve() if x else None for x in (image, voice, video, depth))
     frames = round(dur * FPS)
     tmp: list[Path] = []
     args = ["ffmpeg", "-y", "-nostdin"]
@@ -229,11 +338,12 @@ def render_clip(image: Path, voice: Path | None, dur: float, motion: str, aspect
         chain = "[0:v]null[m]"
     else:
         args += ["-loop", "1", "-framerate", str(FPS), "-i", str(image)]
+        S, post = _rot_chain(motion, effect, k, dur, w, h)
+        zw, zh = int(w * S) // 2 * 2, int(h * S) // 2 * 2   # cuadro más grande si luego se gira y recorta
         chain = (f"[0:v]scale={w*2}:{h*2}:force_original_aspect_ratio=increase,crop={w*2}:{h*2},"
-                 f"{_zoompan(motion, effect, frames, w, h)}")
-        if effect == "sway":  # leve rotación; el escalado posterior recorta las esquinas
-            chain += (f",rotate=a='0.02*sin(2*PI*t/4)':ow=iw:oh=ih:c=black,"
-                      f"scale={int(w*1.05)//2*2}:{int(h*1.05)//2*2},crop={w}:{h}")
+                 f"{_zoompan(motion, effect, frames, zw, zh, k)}")
+        if post:
+            chain += "," + post
         chain += "[m]"
     idx = 1
     if particles != "none":
@@ -247,18 +357,24 @@ def render_clip(image: Path, voice: Path | None, dur: float, motion: str, aspect
         chain += ";[m]null[m2]"
     fades = ([f"fade=t=in:st=0:d={FADE}"] if fade_in else []) + \
             ([f"fade=t=out:st={max(dur - FADE, 0):.3f}:d={FADE}"] if fade_out else [])
+    if subs and subs.get("text", "").strip():
+        ass = out.with_name("subs.ass")
+        write_ass(ass, subs["text"], subs.get("start", 0), min(subs.get("end", dur), dur - 0.05), w, h, subs.get("style", {}))
+        tmp.append(ass)
+        fades = ["subtitles=subs.ass"] + fades     # ruta relativa: ffmpeg corre con cwd = carpeta del clip
     chain += f";[m2]{','.join(fades + ['format=yuv420p'])}[v]"
     if voice and voice.exists():
         args += ["-i", str(voice)]
     else:
         args += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono"]
     delay = f"adelay={int(voice_delay * 1000)}:all=1," if voice_delay > 0 else ""
+    gain = f"volume={voice_gain:.2f}," if abs(voice_gain - 1) > 0.01 else ""
     # apad rellena de silencio; -t limita la duración total de la escena
-    args += ["-t", f"{dur:.3f}", "-filter_complex", chain + f";[{idx}:a]{delay}apad,aresample=44100[a]",
+    args += ["-t", f"{dur:.3f}", "-filter_complex", chain + f";[{idx}:a]{gain}{delay}apad,aresample=44100[a]",
              "-map", "[v]", "-map", "[a]", "-ac", "2", "-r", str(FPS), "-c:v", "libx264", "-preset", X264[0],
              "-crf", str(X264[1]), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", str(out)]
     try:
-        run(args)
+        run(args, cwd=out.parent)
     finally:
         for t in tmp:
             t.unlink(missing_ok=True)
