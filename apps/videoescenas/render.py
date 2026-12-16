@@ -158,32 +158,175 @@ def chunk_caption(text: str, max_chars: int) -> list[str]:
     return merged
 
 
-def write_ass(path: Path, text: str, start: float, end: float, w: int, h: int, style: dict) -> None:
-    """style: {position: bottom|middle|top, size: s|m|l, look: outline|box}."""
-    base = min(w, h)
-    fs = round(base * {"s": 0.050, "m": 0.062, "l": 0.078}.get(style.get("size", "m"), 0.062))
-    align = {"top": 8, "middle": 5}.get(style.get("position", "bottom"), 2)
-    box = style.get("look") == "box"
-    border, outline, shadow = (3, max(fs // 6, 2), 0) if box else (1, max(fs // 12, 2), 1)
-    back = "&H60000000" if box else "&H80000000"
+FONTS = ["Arial", "Segoe UI", "Verdana", "Trebuchet MS", "Georgia", "Impact", "Comic Sans MS", "Courier New"]
+LAYER_ANIMS_IN = ["none", "fade", "slide_up", "slide_down", "slide_left", "slide_right", "zoom", "pop", "typewriter"]
+LAYER_ANIMS_OUT = ["none", "fade", "zoom"]
+ANIM_MS = 400
+
+
+def _ass_color(hexs: str, default: str = "#ffffff") -> str:
+    """'#rrggbb' → '&HBBGGRR&' (colores ASS van en BGR)."""
+    s = (hexs or default).lstrip("#")
+    if len(s) != 6 or any(c not in "0123456789abcdefABCDEF" for c in s):
+        s = default.lstrip("#")
+    return f"&H{s[4:6]}{s[2:4]}{s[0:2]}&".upper()
+
+
+def _ass_text(s: str) -> str:
+    return s.replace("{", "(").replace("}", ")").replace("\\", "/").replace("\r", "").replace("\n", "\\N")
+
+
+def layer_span(L: dict, dur: float) -> tuple[float, float]:
+    s = max(0.0, min(float(L.get("start") or 0), dur))
+    e = float(L.get("end") or 0)
+    e = dur if e <= 0 or e > dur else e
+    return s, e
+
+
+def _text_layer_events(L: dict, w: int, h: int, dur: float) -> list[str]:
+    s, e = layer_span(L, dur)
+    text = str(L.get("text") or "").strip()
+    if not text or e - s < 0.1:
+        return []
+    D = int((e - s) * 1000)
+    fs = max(round(float(L.get("size", 0.08)) * min(w, h)), 8)
+    px, py = round(float(L.get("x", 0.5)) * w), round(float(L.get("y", 0.5)) * h)
+    font = L.get("font") if L.get("font") in FONTS else "Arial"
+    op = max(0.0, min(float(L.get("opacity", 1)), 1.0))
+    a_main = f"&H{int((1 - op) * 255):02X}&"
+    look = L.get("look", "outline")
+    style = "LB" if look == "box" else "L"
+    tags = f"\\an5\\fn{font}\\fs{fs}\\c{_ass_color(L.get('color'))}\\b{1 if L.get('bold') else 0}\\alpha{a_main}"
+    if look == "box":
+        bc = _ass_color(L.get("box_color"), "#000000")
+        tags += f"\\3c{bc}\\4c{bc}\\bord{max(fs // 5, 2)}\\shad0"
+    elif look == "outline":
+        tags += f"\\3c{_ass_color(L.get('box_color'), '#000000')}\\bord{max(fs // 14, 1)}\\shad{max(fs // 24, 1)}"
+    else:
+        tags += "\\bord0\\shad0"
+    ain, aout = L.get("anim_in", "fade"), L.get("anim_out", "fade")
+    T = min(ANIM_MS, D // 2)
+    dx, dy = round(0.15 * w), round(0.08 * h)
+    starts = {"slide_up": (px, py + dy), "slide_down": (px, py - dy), "slide_left": (px + dx, py), "slide_right": (px - dx, py)}
+    if ain in starts:
+        x0, y0 = starts[ain]
+        tags += f"\\move({x0},{y0},{px},{py},0,{T})"
+    else:
+        tags += f"\\pos({px},{py})"
+    fin = T if ain == "fade" else (T // 2 if ain in starts else 0)
+    fout = min(350, D // 2) if aout == "fade" else 0
+    if fin or fout:
+        tags += f"\\fad({fin},{fout})"
+    if ain == "zoom":
+        tags += f"\\fscx0\\fscy0\\t(0,{T},\\fscx100\\fscy100)"
+    elif ain == "pop":
+        tags += f"\\fscx0\\fscy0\\t(0,{int(T * 0.6)},\\fscx118\\fscy118)\\t({int(T * 0.6)},{T},\\fscx100\\fscy100)"
+    if aout == "zoom":
+        tags += f"\\t({max(D - 300, 0)},{D},\\fscx0\\fscy0)"
+    if ain != "typewriter":
+        return [f"Dialogue: 5,{_ass_time(s)},{_ass_time(e)},{style},,0,0,0,,{{{tags}}}{_ass_text(text)}"]
+    # máquina de escribir: el texto completo ocupa su sitio y los caracteres pendientes van transparentes
+    n = len(text)
+    tw = min(0.05 * n, 0.6 * (e - s))
+    steps = min(n, 60)
+    out = []
+    for k in range(1, steps + 1):
+        cut = round(n * k / steps)
+        t0 = s + tw * (k - 1) / steps
+        t1 = s + tw * k / steps if k < steps else e
+        body = _ass_text(text[:cut]) + (f"{{\\alpha&HFF&}}{_ass_text(text[cut:])}" if cut < n else "")
+        tg = tags if k == steps else tags.replace(f"\\fad(0,{fout})", "")
+        out.append(f"Dialogue: 5,{_ass_time(t0)},{_ass_time(t1)},{style},,0,0,0,,{{{tg}}}{body}")
+    return out
+
+
+def _sub_events(subs: dict, w: int, h: int, dur: float) -> list[str]:
+    st = subs.get("style", {})
+    start, end = subs.get("start", 0), min(subs.get("end", dur), dur - 0.05)
     max_chars = 30 if w < h else 42
-    chunks = chunk_caption(text, max_chars * 2 if w >= h else max_chars + 10)
+    chunks = chunk_caption(subs["text"], max_chars * 2 if w >= h else max_chars + 10)
     total = sum(len(c) for c in chunks) or 1
     lines, t = [], start
     for c in chunks:
         d = (end - start) * len(c) / total
-        lines.append(f"Dialogue: 0,{_ass_time(t)},{_ass_time(t + d)},Default,,0,0,0,,{c.replace(chr(10), ' ')}")
+        lines.append(f"Dialogue: 0,{_ass_time(t)},{_ass_time(t + d)},Default,,0,0,0,,{_ass_text(c)}")
         t += d
+    return lines
+
+
+def write_ass(path: Path, w: int, h: int, dur: float, subs: dict | None = None, layers: list | None = None) -> bool:
+    """Subtítulos (subs = {text,start,end,style{position,size,look}}) + capas de texto. Devuelve False si no hay nada."""
+    events: list[str] = []
+    if subs and subs.get("text", "").strip():
+        events += _sub_events(subs, w, h, dur)
+    for L in layers or []:
+        if L.get("type") == "text":
+            events += _text_layer_events(L, w, h, dur)
+    if not events:
+        return False
+    style = (subs or {}).get("style", {})
+    fs = round(min(w, h) * {"s": 0.050, "m": 0.062, "l": 0.078}.get(style.get("size", "m"), 0.062))
+    align = {"top": 8, "middle": 5}.get(style.get("position", "bottom"), 2)
+    box = style.get("look") == "box"
+    border, outline, shadow = (3, max(fs // 6, 2), 0) if box else (1, max(fs // 12, 2), 1)
+    fmt = ("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
+           "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, "
+           "MarginR, MarginV, Encoding\n")
     path.write_text(
         "[Script Info]\nScriptType: v4.00+\nWrapStyle: 0\nScaledBorderAndShadow: yes\n"
-        f"PlayResX: {w}\nPlayResY: {h}\n\n[V4+ Styles]\n"
-        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
-        "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, "
-        "MarginV, Encoding\n"
-        f"Style: Default,Arial,{fs},&H00FFFFFF,&H00FFFFFF,{'&H60000000' if box else '&H00000000'},{back},1,0,0,0,100,100,0,0,"
-        f"{border},{outline},{shadow},{align},{int(w * 0.06)},{int(w * 0.06)},{int(h * 0.07)},1\n\n"
+        f"PlayResX: {w}\nPlayResY: {h}\n\n[V4+ Styles]\n" + fmt +
+        f"Style: Default,Arial,{fs},&H00FFFFFF,&H00FFFFFF,{'&H60000000' if box else '&H00000000'},"
+        f"{'&H60000000' if box else '&H80000000'},1,0,0,0,100,100,0,0,"
+        f"{border},{outline},{shadow},{align},{int(w * 0.06)},{int(w * 0.06)},{int(h * 0.07)},1\n"
+        "Style: L,Arial,40,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,2,1,5,0,0,0,1\n"
+        "Style: LB,Arial,40,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,3,6,0,5,0,0,0,1\n\n"
         "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
-        + "\n".join(lines) + "\n", encoding="utf-8")
+        + "\n".join(events) + "\n", encoding="utf-8")
+    return True
+
+
+def image_layer_filters(layers: list, w: int, h: int, dur: float, first_idx: int, src_label: str):
+    """Capas de imagen con overlay. Devuelve (args de entrada, filtros, etiqueta final, nº de entradas)."""
+    args: list[str] = []
+    parts: list[str] = []
+    label, k = src_label, 0
+    for L in layers or []:
+        if L.get("type") != "image" or not L.get("src") or not Path(L["src"]).exists():
+            continue
+        s, e = layer_span(L, dur)
+        if e - s < 0.1:
+            continue
+        i = first_idx + k
+        lw = max(int(float(L.get("size", 0.3)) * w) // 2 * 2, 2)
+        op = max(0.0, min(float(L.get("opacity", 1)), 1.0))
+        args += ["-loop", "1", "-framerate", str(FPS), "-i", str(L["src"])]
+        f = f"[{i}:v]scale={lw}:-2,format=rgba"
+        if op < 0.99:
+            f += f",colorchannelmixer=aa={op:.2f}"
+        ain, aout = L.get("anim_in", "fade"), L.get("anim_out", "fade")
+        T = min(ANIM_MS / 1000, (e - s) / 2)
+        if ain in ("fade", "zoom", "pop", "typewriter", "slide_up", "slide_down", "slide_left", "slide_right"):
+            f += f",fade=t=in:st={s:.3f}:d={T if ain in ('fade', 'zoom', 'pop', 'typewriter') else T / 2:.3f}:alpha=1"
+        if aout in ("fade", "zoom"):
+            f += f",fade=t=out:st={max(e - 0.35, s):.3f}:d=0.35:alpha=1"
+        parts.append(f + f"[li{k}]")
+        X = f"{float(L.get('x', 0.5)) * w:.1f}-overlay_w/2"
+        Y = f"{float(L.get('y', 0.5)) * h:.1f}-overlay_h/2"
+        prog = f"max(0,1-(t-{s:.3f})/{T:.3f})"
+        if ain == "slide_left":
+            X += f"+{0.15 * w:.0f}*{prog}"
+        elif ain == "slide_right":
+            X += f"-{0.15 * w:.0f}*{prog}"
+        elif ain == "slide_up":
+            Y += f"+{0.08 * h:.0f}*{prog}"
+        elif ain == "slide_down":
+            Y += f"-{0.08 * h:.0f}*{prog}"
+        if L.get("float"):
+            Y += f"+{0.012 * h:.1f}*sin(2*PI*t/2.5)"
+        parts.append(f"[{label}][li{k}]overlay=x='{X}':y='{Y}':enable='between(t,{s:.3f},{e:.3f})':format=auto[ov{k}]")
+        label = f"ov{k}"
+        k += 1
+    return args, parts, label, k
 
 
 # ------------------------------------------------------------------ utilidades raw
@@ -313,9 +456,11 @@ def layers_clip_frames(image: Path, depth: Path, w: int, h: int, n_frames: int, 
 def render_clip(image: Path, voice: Path | None, dur: float, motion: str, aspect: str, out: Path,
                 effect: str = "none", particles: str = "none", depth: Path | None = None,
                 video: Path | None = None, fade_in: bool = True, fade_out: bool = True, voice_delay: float = 0,
-                intensity: float = 1.0, voice_gain: float = 1.0, subs: dict | None = None) -> None:
+                intensity: float = 1.0, voice_gain: float = 1.0, subs: dict | None = None,
+                layers: list | None = None) -> None:
     """video: clip propio que reemplaza la imagen animada (se recorta/repite a la duración).
-    subs: {text, start, end, style} subtítulos quemados en el clip."""
+    subs: {text, start, end, style} subtítulos quemados en el clip.
+    layers: capas de texto/imagen [{type, text|src, x, y, size, start, end, anim_in, anim_out, ...}]."""
     w, h = SIZES.get(aspect, SIZES["16:9"])
     k = max(0.0, min(float(intensity), 2.0))
     out = Path(out).resolve()   # ffmpeg corre con cwd = carpeta del clip (subtítulos)
@@ -355,14 +500,18 @@ def render_clip(image: Path, voice: Path | None, dur: float, motion: str, aspect
         idx += 1
     else:
         chain += ";[m]null[m2]"
+    l_args, l_parts, last, n_img = image_layer_filters(layers or [], w, h, dur, idx, "m2")
+    if n_img:
+        args += l_args
+        chain += ";" + ";".join(l_parts)
+        idx += n_img
     fades = ([f"fade=t=in:st=0:d={FADE}"] if fade_in else []) + \
             ([f"fade=t=out:st={max(dur - FADE, 0):.3f}:d={FADE}"] if fade_out else [])
-    if subs and subs.get("text", "").strip():
-        ass = out.with_name("subs.ass")
-        write_ass(ass, subs["text"], subs.get("start", 0), min(subs.get("end", dur), dur - 0.05), w, h, subs.get("style", {}))
+    ass = out.with_name("subs.ass")
+    if write_ass(ass, w, h, dur, subs, layers):
         tmp.append(ass)
         fades = ["subtitles=subs.ass"] + fades     # ruta relativa: ffmpeg corre con cwd = carpeta del clip
-    chain += f";[m2]{','.join(fades + ['format=yuv420p'])}[v]"
+    chain += f";[{last}]{','.join(fades + ['format=yuv420p'])}[v]"
     if voice and voice.exists():
         args += ["-i", str(voice)]
     else:

@@ -53,10 +53,31 @@ def new_scene(text: str = "", image_prompt: str = "") -> dict:
             "motion": "zoom_in", "effect": "none", "particles": "none", "transition": "fade",
             "characters": [], "speaker": "narrator", "intensity": 1.0, "caption": "",
             "image": None, "image_rev": 0, "video": None, "video_rev": 0,
-            "ref": None, "ref_rev": 0, "ref_strength": 0.6, "preview_rev": 0,
+            "ref": None, "ref_rev": 0, "ref_strength": 0.6, "preview_rev": 0, "layers": [],
             # voz: voice_id/speed/volume vacíos = los del proyecto; voice_src = tts | upload
             "voice_id": "", "speed": None, "volume": None, "voice_src": "tts",
             "voice": None, "voice_rev": 0, "voice_text": "", "voice_key": "", "voice_dur": 0}
+
+
+def clean_layer(L: dict) -> dict | None:
+    """Valida una capa de texto o imagen (posición/tamaño relativos al cuadro; tiempos en s dentro de la escena)."""
+    if not isinstance(L, dict) or L.get("type") not in ("text", "image"):
+        return None
+    src = str(L.get("src") or "")
+    if L["type"] == "image" and not (src.startswith("assets/") and ".." not in src):
+        return None
+    col = lambda v, d: v if isinstance(v, str) and len(v) == 7 and v[0] == "#" else d  # noqa: E731
+    return {"id": str(L.get("id") or _id())[:12], "type": L["type"], "name": str(L.get("name", ""))[:40],
+            "text": str(L.get("text", ""))[:500], "src": src if L["type"] == "image" else "",
+            "x": _num(L.get("x"), -0.5, 1.5, 0.5), "y": _num(L.get("y"), -0.5, 1.5, 0.5),
+            "size": _num(L.get("size"), 0.01, 1.5, 0.08 if L["type"] == "text" else 0.3),
+            "font": L.get("font") if L.get("font") in render.FONTS else "Arial",
+            "color": col(L.get("color"), "#ffffff"), "box_color": col(L.get("box_color"), "#000000"),
+            "bold": bool(L.get("bold")), "look": L.get("look") if L.get("look") in ("outline", "box", "none") else "outline",
+            "opacity": _num(L.get("opacity"), 0, 1, 1.0), "float": bool(L.get("float")),
+            "start": _num(L.get("start"), 0, 600, 0), "end": _num(L.get("end"), 0, 600, 0),
+            "anim_in": L.get("anim_in") if L.get("anim_in") in render.LAYER_ANIMS_IN else "fade",
+            "anim_out": L.get("anim_out") if L.get("anim_out") in render.LAYER_ANIMS_OUT else "fade"}
 
 
 SUBS_DEFAULT = {"enabled": False, "position": "bottom", "size": "m", "look": "outline"}
@@ -283,6 +304,8 @@ def put_project(pid: str, body: dict = Body(...)):
                 base["characters"] = [c for c in s["characters"] if c in cids]
             if "speaker" in s:
                 base["speaker"] = s["speaker"] if s["speaker"] in cids else "narrator"
+            if isinstance(s.get("layers"), list):
+                base["layers"] = [x for x in (clean_layer(L) for L in s["layers"][:30]) if x]
             if "intensity" in s:
                 base["intensity"] = _num(s["intensity"], 0, 2, 1.0)
             if "caption" in s:
@@ -693,6 +716,26 @@ def _scene(p: dict, sid: str) -> dict:
     return s
 
 
+@router.post("/projects/{pid}/assets")
+async def upload_asset(pid: str, file: UploadFile = File(...)):
+    """Imagen para capas (logo, sticker…); vive a nivel de proyecto para poder copiarla a todas las escenas."""
+    pdir(pid)
+    name = _save_upload(file, PROJECTS / pid / "assets", _id(), IMG_EXT, 20 << 20)
+    return {"src": f"assets/{name}"}
+
+
+@router.post("/projects/{pid}/assets/from_media")
+def asset_from_media(pid: str, body: dict = Body(...)):
+    src = _media_path(str(body.get("src", "")))
+    if src.suffix.lower() not in IMG_EXT:
+        raise HTTPException(400, "Solo imágenes")
+    d = PROJECTS / pdir(pid).name / "assets"
+    d.mkdir(exist_ok=True)
+    dst = d / f"{_id()}{src.suffix.lower()}"
+    shutil.copy2(src, dst)
+    return {"src": f"assets/{dst.name}"}
+
+
 @router.post("/projects/{pid}/scenes/{sid}/reference")
 async def upload_reference(pid: str, sid: str, file: UploadFile = File(...)):
     """Imagen de referencia: al generar, la IA parte de ella (img2img) en vez de empezar de cero."""
@@ -776,6 +819,7 @@ def lib_media(kind: str = "image"):
     if kind == "image":
         found += [f for f in PROJECTS.glob("*/characters/*/image.*") if f.suffix.lower() in exts]
         found += [f for f in (LIB / "characters").glob("*/image.*") if f.suffix.lower() in exts]
+        found += [f for f in PROJECTS.glob("*/assets/*") if f.suffix.lower() in exts]
     found.sort(key=lambda f: f.stat().st_mtime, reverse=True)
     base = common.app_data(APP_ID)
     return [{"src": f.relative_to(base).as_posix(), "size": f.stat().st_size} for f in found[:300]]
@@ -891,7 +935,8 @@ def render_scene(pid: str, p: dict, s: dict, clip: Path, fade_in: bool = True, f
                        depth=d / "scenes" / s["id"] / f"depth_{s['image_rev']}.png",
                        video=d / s["video"] if s.get("video") else None,
                        fade_in=fade_in, fade_out=fade_out, voice_delay=VOICE_DELAY if has_voice else 0,
-                       intensity=s.get("intensity", 1.0), voice_gain=gain, subs=subs)
+                       intensity=s.get("intensity", 1.0), voice_gain=gain, subs=subs,
+                       layers=[{**L, "src": str(d / L["src"]) if L.get("src") else ""} for L in s.get("layers", [])])
 
 
 def _ensure_depth(pid: str, scenes: list[dict], progress, lo: float, hi: float) -> None:

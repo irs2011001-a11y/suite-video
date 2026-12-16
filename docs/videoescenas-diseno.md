@@ -67,7 +67,7 @@ Por escena: `motion` (still, zoom_in, zoom_out, pan_right, pan_left, parallax_h,
 ## Especificación Guía / Studio (usuario, 2026-12-14)
 - **Guía** (asistente): idea o guion → ideas sugeridas → formato 16:9 / 9:16 / 1:1 → nº de escenas → estilo visual (lista de ~29) → personajes (desde guion, subir, biblioteca) → organizador de escenas (prompt, personajes, voz, añadir) → voz (narrador o por personaje; estilos estándar, amigable, profesional, energético, calmado, dramático, educativo, podcast; prompt opcional) → música (subida/biblioteca; estilos; generada = no viable en CPU) → resumen (escenas, duración, personajes, tiempo estimado) → "Crear video" con progreso por etapa y por escena → exportar 720p/1080p/2K, 24/30/60 FPS, calidad borrador/media/alta/ultra.
 - **Studio** (editor): formato, panel de escenas con selector de imagen/video, voces (velocidad, volumen, sincronizar), guion propio, subtítulos, capas de texto e imagen con animación y tiempos, efectos con intensidad y "sincronizar todo", transiciones, vista previa con línea de tiempo, exportar.
-- Fases: 1 Guía ✅ · 2 Studio básico ✅ · 3 Studio avanzado (capas, línea de tiempo) · 4 Extras (Ollama, upscale, IP-Adapter, subtítulos).
+- Fases: 1 Guía ✅ · 2 Studio básico ✅ · 3 Studio avanzado (capas, línea de tiempo) ✅ · 4 Extras (Ollama, upscale, IP-Adapter, subtítulos).
 
 ## Fase 1 implementada (2026-12-14)
 - `static/index.html` = portada con tarjetas Guía / Studio + proyectos recientes; `guia.html` asistente de 6 pasos; `studio.html` = editor MVP (+1:1, transición por escena).
@@ -88,3 +88,11 @@ Por escena: `motion` (still, zoom_in, zoom_out, pan_right, pan_left, parallax_h,
 - Imagen de referencia: `ref` + `ref_strength` → img2img SD-Turbo (`imgworker.py`, 4 pasos × fuerza). Fuentes: subir, imagen actual, retrato de personaje. ~3-4 min la primera (carga de modelo).
 - Endpoints: `scenes/{sid}/reference` (POST/DELETE), `reference/from`, `audio` (POST/DELETE), `preview` (720p borrador, ~6 s), `use_media`; `library/media?kind=image|video` + `library/media/file?src=`.
 - "Aplicar a todas" para movimiento+intensidad, efecto+partículas, transición, duración y voz.
+
+## Fase 3 implementada (2026-12-15): capas y línea de tiempo
+- Escena `layers[]` (máx. 30): `{id, type: text|image, text, src: assets/…, x, y (centro, 0–1 del cuadro), size (texto: × lado corto; imagen: × ancho), font, color, box_color, bold, look: outline|box|none, opacity, float (imagen), start, end (s en la escena; 0 = hasta el final), anim_in, anim_out}`. Validadas en `router.clean_layer` (src solo `assets/`).
+- Texto: eventos ASS en el mismo `subs.ass` de los subtítulos (`render.write_ass`), estilos `L`/`LB`; entradas fade, slide_*, zoom, pop (`\t` escala), typewriter (caracteres pendientes con `\alpha&HFF&`, posición estable); salidas fade, zoom. Fuentes Windows: Arial, Segoe UI, Verdana, Trebuchet MS, Georgia, Impact, Comic Sans MS, Courier New.
+- Imagen: `-loop 1` + `overlay` con `enable=between(t,…)`, fundido alfa, deslizamiento por expresión de `t`, flotación senoidal (`render.image_layer_filters`).
+- Imágenes de capa en `projects/<id>/assets/` (`POST assets`, `POST assets/from_media`); también aparecen en la biblioteca de medios.
+- Studio: pestaña Capas (editar, 9 posiciones, duplicar, copiar a todas, ordenar), arrastre de capas sobre el escenario, línea de tiempo (escenas proporcionales con marca de transición, pista de voz, barras de capas arrastrables y redimensionables, cursor) y reproducción aproximada en el navegador (CSS imita movimientos y animaciones; audio de la voz). El render real sigue siendo FFmpeg.
+- Medido: clip 4 s con 3 textos + 1 imagen + subtítulos ≈ 7 s (720p ultrafast); proyecto 2 escenas 9:16 ≈ 22 s.

@@ -56,6 +56,30 @@
   .grid > div { aspect-ratio:16/10; border-radius:8px; background:#0e1014 center/cover no-repeat; cursor:pointer; border:2px solid transparent; overflow:hidden; }
   .grid > div:hover { border-color:var(--acc); } .grid video { width:100%; height:100%; object-fit:cover; pointer-events:none; }
   .sep { border-top:1px solid var(--line); margin:12px 0 4px; }
+  /* capas sobre el escenario */
+  .stage { position:relative; }
+  .lyr { position:absolute; inset:0; pointer-events:none; overflow:hidden; }
+  .mediawrap { position:absolute; inset:0; overflow:hidden; } .mediawrap img, .mediawrap video { object-fit:cover; transform-origin:center; }
+  .ly { position:absolute; transform:translate(-50%,-50%); white-space:pre; text-align:center; line-height:1.15; pointer-events:auto; cursor:move; user-select:none; }
+  .ly.sel { outline:1px dashed var(--acc); outline-offset:3px; } .ly img { display:block; width:100%; pointer-events:none; }
+  .lylist { display:flex; flex-direction:column; gap:4px; margin:8px 0; }
+  .lyi { display:flex; gap:6px; align-items:center; padding:5px 8px; border:1px solid var(--line); border-radius:8px; cursor:pointer; font-size:12px; }
+  .lyi.sel { border-color:var(--acc); } .lyi span { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .pos9 { display:grid; grid-template-columns:repeat(3,22px); gap:3px; } .pos9 button { padding:0; height:22px; font-size:10px; }
+  /* línea de tiempo */
+  .tl-scenes { display:flex; height:44px; gap:2px; margin-top:8px; }
+  .tl-sc { position:relative; border-radius:6px; background:#0e1014 center/cover no-repeat; cursor:pointer; overflow:hidden; border:2px solid transparent; min-width:18px; }
+  .tl-sc.sel { border-color:var(--acc); } .tl-sc b { position:absolute; left:4px; top:2px; font-size:11px; text-shadow:0 0 3px #000; }
+  .tl-sc i { position:absolute; right:3px; bottom:1px; font-size:10px; font-style:normal; text-shadow:0 0 3px #000; }
+  .tl-sc .tr { position:absolute; right:0; top:0; bottom:0; width:6px; background:repeating-linear-gradient(45deg,#ffb70388 0 3px,transparent 3px 6px); }
+  .tl-area { position:relative; margin-top:8px; }
+  .tl-ruler { position:relative; height:16px; font-size:10px; color:var(--mut); border-bottom:1px solid var(--line); }
+  .tl-ruler span { position:absolute; transform:translateX(-50%); }
+  .tl-row { position:relative; height:24px; background:#14161c; border-radius:6px; margin-top:4px; }
+  .tl-bar { position:absolute; top:2px; bottom:2px; background:#3a4a6b; border-radius:4px; font-size:11px; padding:2px 8px; overflow:hidden; white-space:nowrap; cursor:grab; }
+  .tl-bar.sel { background:var(--acc); color:#1a1a1a; } .tl-bar .hd { position:absolute; top:0; bottom:0; width:7px; cursor:ew-resize; } .tl-bar .hd.l { left:0; } .tl-bar .hd.r { right:0; }
+  .tl-row.voice .tl-bar { background:#2f5d50; cursor:default; }
+  .tl-ph { position:absolute; top:0; bottom:0; width:2px; background:#ff4d6d; pointer-events:none; }
 </style>
 </head>
 <body>
@@ -95,6 +119,20 @@
         <button id="showImg" data-i="showImg">Ver imagen</button>
         <span id="durInfo" class="hint" style="align-self:center"></span>
       </div>
+    </div>
+
+    <div class="card">
+      <div class="acts" style="margin:0;align-items:center">
+        <h2 style="margin:0;flex:1" data-i="tlH">Línea de tiempo</h2>
+        <button id="playScene" class="sm" data-i="playScene">▶ Escena</button>
+        <button id="playAll" class="sm" data-i="playAll">▶ Todo el video</button>
+        <button id="stopPlay" class="sm" title="Stop">■</button>
+        <span id="tlTime" class="hint"></span>
+      </div>
+      <div class="tl-scenes" id="tlScenes"></div>
+      <div class="tl-area" id="tlArea"></div>
+      <input type="range" id="tlScrub" min="0" step="0.05" value="0" style="margin-top:6px">
+      <div class="hint" data-i="tlHint">Reproducción aproximada en el navegador (sin render). Arrastra las barras para cambiar cuándo aparece cada capa.</div>
     </div>
 
     <div class="card">
@@ -156,7 +194,7 @@
       <div class="tabs" id="tabs">
         <button data-t="img" data-i="tImg">Imagen</button><button data-t="vid" data-i="tVid">Video</button>
         <button data-t="voice" data-i="tVoice">Voz</button><button data-t="text" data-i="tText">Texto</button>
-        <button data-t="anim" data-i="tAnim">Animación</button>
+        <button data-t="anim" data-i="tAnim">Animación</button><button data-t="layers" data-i="tLayers">Capas</button>
       </div>
 
       <div class="pane" data-p="img">
@@ -227,6 +265,16 @@
         <div class="hint" style="margin-top:6px" data-i="subsNote">Activa los subtítulos en "Crear y exportar".</div>
       </div>
 
+      <div class="pane" data-p="layers" hidden>
+        <div class="acts" style="margin-top:0">
+          <button id="addTxt" class="pri sm" data-i="addTxt">+ Texto</button>
+          <button id="addImg" class="sm" data-i="addImg">+ Imagen</button>
+          <button id="addImgLib" class="sm" data-i="addImgLib">+ De biblioteca</button>
+        </div>
+        <div class="lylist" id="lyList"></div>
+        <div id="lyEdit"></div>
+      </div>
+
       <div class="pane" data-p="anim" hidden>
         <label data-i="motion">Movimiento</label><select id="f_motion"></select>
         <label><span data-i="intensity">Intensidad</span> <span class="val" id="intV"></span></label>
@@ -280,7 +328,14 @@ const T = {
     confirmGen:'Esto reemplaza las escenas actuales. ¿Continuar?', newTitle:'Nuevo video', synced:'Aplicado a todas las escenas', libImg:'Biblioteca de imágenes',
     libVid:'Biblioteca de videos', libEmpty:'La biblioteca está vacía: sube o genera imágenes/videos en cualquier proyecto.', plan:'Video ≈ {v} s · tiempo estimado ≈ {e}',
     ollamaOn:'Ollama: disponible', ollamaOff:'Ollama: no instalado (modo por reglas)', imgOn:'Imágenes IA: listas', imgOff:'Imágenes IA: no instaladas (sube las tuyas)', voiceE:'Voz',
-    noScenes:'Sin escenas: crea escenas desde el guion o pulsa "+ Escena".' },
+    noScenes:'Sin escenas: crea escenas desde el guion o pulsa "+ Escena".',
+    tLayers:'Capas', addTxt:'+ Texto', addImg:'+ Imagen', addImgLib:'+ De biblioteca', newText:'Tu texto', noLayers:'Sin capas. Añade texto o una imagen (logo, sticker…).',
+    lText:'Texto', lFont:'Fuente', lSize:'Tamaño', lColor:'Color', lBold:'Negrita', lLook:'Estilo', lBox:'Color de contorno / caja', lOpacity:'Opacidad',
+    lPos:'Posición', lX:'Horizontal', lY:'Vertical', lStart:'Aparece (s)', lEnd:'Desaparece (s, 0 = al final)', lIn:'Animación de entrada', lOut:'Animación de salida',
+    lFloat:'Flotar suavemente', lDup:'Duplicar', lAll:'Copiar a todas las escenas', lDel:'Eliminar capa', looks:{outline:'Contorno',box:'Caja',none:'Sin borde'},
+    ain:{none:'Ninguna',fade:'Fundido',slide_up:'Desde abajo',slide_down:'Desde arriba',slide_left:'Desde la derecha',slide_right:'Desde la izquierda',zoom:'Zoom',pop:'Pop',typewriter:'Máquina de escribir'},
+    aout:{none:'Ninguna',fade:'Fundido',zoom:'Zoom'}, copiedAll:'Capa copiada a todas las escenas', tlH:'Línea de tiempo', playScene:'▶ Escena', playAll:'▶ Todo el video',
+    tlHint:'Reproducción aproximada en el navegador (sin render). Arrastra las barras para cambiar cuándo aparece cada capa.', voiceTrack:'Voz', libLayer:'Imagen para capa' },
   en: { back:'← Videoescenas', toGuide:'Open in Guide', newP:'+ New', delP:'Delete', title:'Project title', addS:'+ Scene', dupS:'Duplicate',
     delS:'Delete scene', prevBtn:'▶ Preview scene', showImg:'Show image', showPrev:'Show preview', exportH:'Create & export',
     imgMiss:'Generate missing images', voiceAll:'Generate voices', build:'Create video', res:'Resolution', quality:'Quality', music:'Music (library)',
@@ -307,9 +362,17 @@ const T = {
     confirmGen:'This replaces the current scenes. Continue?', newTitle:'New video', synced:'Applied to all scenes', libImg:'Image library',
     libVid:'Video library', libEmpty:'The library is empty: upload or generate images/videos in any project.', plan:'Video ≈ {v} s · estimated time ≈ {e}',
     ollamaOn:'Ollama: available', ollamaOff:'Ollama: not installed (rules mode)', imgOn:'AI images: ready', imgOff:'AI images: not installed (upload yours)', voiceE:'Voice',
-    noScenes:'No scenes yet: create them from the script or press "+ Scene".' }
+    noScenes:'No scenes yet: create them from the script or press "+ Scene".',
+    tLayers:'Layers', addTxt:'+ Text', addImg:'+ Image', addImgLib:'+ From library', newText:'Your text', noLayers:'No layers. Add text or an image (logo, sticker…).',
+    lText:'Text', lFont:'Font', lSize:'Size', lColor:'Color', lBold:'Bold', lLook:'Style', lBox:'Outline / box color', lOpacity:'Opacity',
+    lPos:'Position', lX:'Horizontal', lY:'Vertical', lStart:'Appears (s)', lEnd:'Disappears (s, 0 = at end)', lIn:'Entrance animation', lOut:'Exit animation',
+    lFloat:'Float gently', lDup:'Duplicate', lAll:'Copy to all scenes', lDel:'Delete layer', looks:{outline:'Outline',box:'Box',none:'No border'},
+    ain:{none:'None',fade:'Fade',slide_up:'From below',slide_down:'From above',slide_left:'From the right',slide_right:'From the left',zoom:'Zoom',pop:'Pop',typewriter:'Typewriter'},
+    aout:{none:'None',fade:'Fade',zoom:'Zoom'}, copiedAll:'Layer copied to all scenes', tlH:'Timeline', playScene:'▶ Scene', playAll:'▶ Whole video',
+    tlHint:'Approximate in-browser playback (no render). Drag the bars to change when each layer shows.', voiceTrack:'Voice', libLayer:'Image for layer' }
 };
 let ui = localStorage.getItem('ve_ui') || 'es', eng = null, CAT = null, P = null, MUSIC = [], cur = null, tab = 'img', busy = false, saveT = null, showPrev = true;
+let selL = null, tnow = null, playing = null, libMode = 'scene';
 const $ = id => document.getElementById(id), t = k => T[ui][k] ?? k;
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const j = async (u, o) => { const r = await fetch(API + u, o); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.detail || r.status); return d; };
@@ -386,7 +449,7 @@ async function refreshPlan() {
 }
 
 /* ---------- render de la interfaz ---------- */
-function renderAll() { renderList(); renderStage(); renderPanel(); }
+function renderAll() { renderList(); renderStage(); renderPanel(); renderTimeline(); }
 function renderList() {
   const box = $('slist');
   if (!P.scenes.length) { box.innerHTML = `<div class="hint">${t('noScenes')}</div>`; return; }
@@ -409,10 +472,11 @@ function renderStage() {
   $('durInfo').textContent = `${t('durAuto')}: ${sceneDur(s).toFixed(1)} s`;
   const hasPrev = s.preview_rev > 0;
   $('showImg').hidden = !hasPrev; $('showImg').textContent = showPrev ? t('showImg') : t('showPrev');
-  if (hasPrev && showPrev) st.innerHTML = `<video src="${file(`scenes/${s.id}/preview.mp4`, s.preview_rev)}" controls autoplay></video>`;
-  else if (s.video) st.innerHTML = `<video src="${file(s.video, s.video_rev)}" controls muted></video>`;
-  else if (s.image) st.innerHTML = `<img src="${file(s.image, s.image_rev)}">`;
-  else st.textContent = t('noImg');
+  if (hasPrev && showPrev && !playing) { st.innerHTML = `<video src="${file(`scenes/${s.id}/preview.mp4`, s.preview_rev)}" controls autoplay></video>`; return; }
+  const media = s.video ? `<video src="${file(s.video, s.video_rev)}" ${playing ? '' : 'controls'} muted loop></video>`
+    : s.image ? `<img src="${file(s.image, s.image_rev)}">` : `<div style="display:flex;height:100%;align-items:center;justify-content:center">${t('noImg')}</div>`;
+  st.innerHTML = `<div class="mediawrap">${media}</div><div class="lyr" id="lyr"></div>`;
+  renderLayers(tnow); applyMotion(tnow);
 }
 function renderPanel() {
   const s = S();
@@ -447,6 +511,7 @@ function renderPanel() {
   // animación
   $('f_motion').value = s.motion; $('f_int').value = s.intensity ?? 1; $('intV').textContent = Math.round((s.intensity ?? 1) * 100) + '%';
   $('f_effect').value = s.effect || 'none'; $('f_particles').value = s.particles || 'none'; $('f_trans').value = s.transition || 'fade';
+  renderLayersPanel();
   setBtns();
 }
 function setBtns() {
@@ -462,7 +527,7 @@ async function save() {
     subtitles:P.subtitles, voice:P.voice,
     scenes:P.scenes.map(s => ({ id:s.id, text:s.text, image_prompt:s.image_prompt, duration:s.duration, motion:s.motion, effect:s.effect, particles:s.particles,
       transition:s.transition, intensity:s.intensity, caption:s.caption, characters:s.characters, speaker:s.speaker, voice_id:s.voice_id,
-      speed:s.speed, volume:s.volume, ref_strength:s.ref_strength })) };
+      speed:s.speed, volume:s.volume, ref_strength:s.ref_strength, layers:s.layers || [] })) };
   const upd = await j(`/projects/${P.id}`, { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
   P.scenes.forEach((s, i) => { if (upd.scenes[i] && s.id.startsWith('new')) { if (cur === s.id) cur = upd.scenes[i].id; s.id = upd.scenes[i].id; } });
   const o = $('projSel').selectedOptions[0]; if (o) o.textContent = `${upd.title} (${upd.scenes.length})`;
@@ -499,16 +564,16 @@ function syncAll(fields) {
 }
 
 /* ---------- eventos: lista y escena ---------- */
-$('slist').onclick = e => { const it = e.target.closest('.si'); if (!it) return; cur = it.dataset.id; showPrev = true; renderAll(); };
+$('slist').onclick = e => { const it = e.target.closest('.si'); if (!it || playing) return; cur = it.dataset.id; showPrev = true; tnow = null; selL = null; renderAll(); };
 $('tabs').onclick = e => { const b = e.target.closest('button[data-t]'); if (b) { tab = b.dataset.t; renderPanel(); } };
 $('addS').onclick = async () => {
   const s = { id:'new' + Math.random().toString(36).slice(2, 8), text:'', image_prompt:'', duration:0, motion:'zoom_in', effect:'none', particles:'none', transition:'fade',
-    intensity:1, caption:'', characters:[], speaker:'narrator', voice_id:'', speed:null, volume:null, ref_strength:0.6, image:null, video:null, voice:null, ref:null };
+    intensity:1, caption:'', characters:[], speaker:'narrator', voice_id:'', speed:null, volume:null, ref_strength:0.6, image:null, video:null, voice:null, ref:null, layers:[] };
   const i = P.scenes.indexOf(S()); P.scenes.splice(i < 0 ? P.scenes.length : i + 1, 0, s); cur = s.id; await save(); await reload();
 };
 $('dupS').onclick = async () => {
   const s = S(); if (!s) return;
-  const c = { ...s, id:'new' + Math.random().toString(36).slice(2, 8), characters:[...s.characters] };
+  const c = { ...s, id:'new' + Math.random().toString(36).slice(2, 8), characters:[...s.characters], layers:(s.layers || []).map(L => ({ ...L, id:lid() })) };
   P.scenes.splice(P.scenes.indexOf(s) + 1, 0, c); cur = c.id; await save(); await reload();
 };
 $('delS').onclick = () => { const s = S(); if (!s || !confirm(t('confirmDelS'))) return; const i = P.scenes.indexOf(s); P.scenes.splice(i, 1); cur = (P.scenes[i] || P.scenes[i - 1])?.id || null; renderAll(); save(); };
@@ -519,7 +584,7 @@ $('prevBtn').onclick = () => run(() => post(`/projects/${P.id}/scenes/${cur}/pre
 
 // campos de la escena
 const bind = (id, field, conv = v => v, after) => $(id).addEventListener('input', () => {
-  const s = S(); if (!s) return; s[field] = conv($(id).value); if (after) after(s); renderList(); scheduleSave();
+  const s = S(); if (!s) return; s[field] = conv($(id).value); if (after) after(s); renderList(); renderTimeline(); scheduleSave();
 });
 bind('f_prompt', 'image_prompt'); bind('f_text', 'text', v => v, () => { $('durInfo').textContent = `${t('durAuto')}: ${sceneDur(S()).toFixed(1)} s`; });
 bind('f_caption', 'caption'); bind('f_dur', 'duration', v => +v || 0, s => { $('durInfo').textContent = `${t('durAuto')}: ${sceneDur(s).toFixed(1)} s`; });
@@ -552,8 +617,9 @@ $('upVid').onclick = () => pickFile('video/mp4,video/quicktime,video/webm,video/
 $('delVid').onclick = async () => { await j(`/projects/${P.id}/scenes/${cur}/video`, { method:'DELETE' }); await reload(); };
 
 // biblioteca
-async function openLib(kind) {
-  $('mTitle').textContent = kind === 'image' ? t('libImg') : t('libVid'); $('modal').hidden = false; $('mGrid').innerHTML = '…';
+async function openLib(kind, mode = 'scene') {
+  libMode = mode;
+  $('mTitle').textContent = mode === 'layer' ? t('libLayer') : kind === 'image' ? t('libImg') : t('libVid'); $('modal').hidden = false; $('mGrid').innerHTML = '…';
   const items = await j('/library/media?kind=' + kind);
   const u = src => `${API}/library/media/file?src=${encodeURIComponent(src)}`;
   $('mGrid').innerHTML = items.length ? items.map(m => kind === 'image'
@@ -565,7 +631,10 @@ $('mClose').onclick = () => { $('modal').hidden = true; };
 $('modal').onclick = e => { if (e.target === $('modal')) $('modal').hidden = true; };
 $('mGrid').onclick = async e => {
   const d = e.target.closest('[data-src]'); if (!d) return;
-  try { await save(); await post(`/projects/${P.id}/scenes/${cur}/use_media`, { src:d.dataset.src }); $('modal').hidden = true; showPrev = false; await reload(); } catch (er) { err(er); }
+  try {
+    if (libMode === 'layer') { const a = await post(`/projects/${P.id}/assets/from_media`, { src:d.dataset.src }); $('modal').hidden = true; addLayer({ type:'image', src:a.src, name:d.dataset.src.split('/').pop(), size:0.25, x:0.82, y:0.22 }); return; }
+    await save(); await post(`/projects/${P.id}/scenes/${cur}/use_media`, { src:d.dataset.src }); $('modal').hidden = true; showPrev = false; await reload();
+  } catch (er) { err(er); }
 };
 
 // voz
@@ -594,6 +663,211 @@ $('projSel').onchange = () => openProject($('projSel').value);
 $('newP').onclick = async () => { const p = await post('/projects', { title:t('newTitle'), aspect:'16:9', lang:ui }); await loadProjects(p.id); };
 $('delP').onclick = async () => { if (P && confirm(t('confirmDel'))) { await j('/projects/' + P.id, { method:'DELETE' }); history.replaceState(null, '', '?'); await loadProjects(); } };
 $('uiLang').onchange = () => { ui = $('uiLang').value; localStorage.setItem('ve_ui', ui); applyI18n(); };
+
+/* ---------- capas (texto / imagen) ---------- */
+const FONTS = ['Arial', 'Segoe UI', 'Verdana', 'Trebuchet MS', 'Georgia', 'Impact', 'Comic Sans MS', 'Courier New'];
+const lid = () => 'l' + Math.random().toString(36).slice(2, 9);
+const LY = () => { const s = S(); return s && (s.layers || []).find(l => l.id === selL); };
+function layerSpan(L, dur) { const a = Math.min(Math.max(+L.start || 0, 0), dur); let b = +L.end || 0; if (b <= 0 || b > dur) b = dur; return [a, b]; }
+// estado de una capa en el instante t (null = edición: se ve completa y quieta); imita el render del servidor
+function layerState(L, t, dur) {
+  const base = L.opacity ?? 1;
+  if (t == null) return { vis:true, op:base, dx:0, dy:0, sc:1, chars:null };
+  const [a, b] = layerSpan(L, dur); if (t < a || t >= b) return { vis:false };
+  const T = Math.min(0.4, (b - a) / 2), p = Math.min((t - a) / T, 1), q = Math.min((b - t) / 0.35, 1);
+  let op = base, dx = 0, dy = 0, sc = 1, chars = null;
+  const ain = L.anim_in || 'fade', aout = L.anim_out || 'fade', img = L.type === 'image';
+  if (ain === 'fade') op *= p;
+  if (ain.startsWith('slide')) { const k = 1 - p; op *= Math.min(1, p * 2);
+    if (ain === 'slide_up') dy = 0.08 * k; if (ain === 'slide_down') dy = -0.08 * k; if (ain === 'slide_left') dx = 0.15 * k; if (ain === 'slide_right') dx = -0.15 * k; }
+  if (!img && ain === 'zoom') sc = p;
+  if (!img && ain === 'pop') sc = p < 0.6 ? 1.18 * p / 0.6 : 1.18 - 0.18 * (p - 0.6) / 0.4;
+  if (!img && ain === 'typewriter') { const n = L.text.length, tw = Math.min(0.05 * n, 0.6 * (b - a)); chars = tw > 0 ? Math.min(n, Math.round(n * (t - a) / tw)) : n; }
+  if (img && ['zoom', 'pop', 'typewriter'].includes(ain)) op *= p;
+  if (aout === 'fade' || (img && aout === 'zoom')) op *= q;
+  if (!img && aout === 'zoom') sc *= Math.min(1, (b - t) / 0.3);
+  if (img && L.float) dy += 0.012 * Math.sin(2 * Math.PI * t / 2.5);
+  return { vis:true, op, dx, dy, sc, chars };
+}
+function renderLayers(tt) {
+  const box = $('lyr'), s = S(); if (!box || !s) return;
+  const r = $('stage').getBoundingClientRect(), W = r.width, H = r.height, dur = sceneDur(s);
+  box.innerHTML = (s.layers || []).map(L => {
+    const st = layerState(L, tt, dur); if (!st.vis) return '';
+    let css = `left:${(L.x + st.dx) * W}px;top:${(L.y + st.dy) * H}px;opacity:${st.op};transform:translate(-50%,-50%) scale(${st.sc});`, inner;
+    if (L.type === 'text') {
+      const fs = L.size * Math.min(W, H);
+      css += `font-family:'${L.font}';font-size:${fs}px;color:${L.color};font-weight:${L.bold ? 700 : 400};`;
+      if (L.look === 'box') css += `background:${L.box_color};padding:${fs * 0.1}px ${fs * 0.22}px;`;
+      else if (L.look === 'outline') { const b = Math.max(fs / 14, 1); css += `text-shadow:${[[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 1.6]].map(([x, y]) => `${x * b}px ${y * b}px 0 ${L.box_color}`).join(',')};`; }
+      inner = st.chars == null ? esc(L.text) : esc(L.text.slice(0, st.chars)) + `<span style="opacity:0">${esc(L.text.slice(st.chars))}</span>`;
+    } else { css += `width:${L.size * W}px;`; inner = `<img src="${file(L.src)}">`; }
+    return `<div class="ly ${L.id === selL ? 'sel' : ''}" data-l="${L.id}" style="${css}">${inner}</div>`;
+  }).join('');
+}
+function renderLayersPanel() {
+  const s = S(); if (!s) return; s.layers = s.layers || [];
+  $('lyList').innerHTML = s.layers.length ? s.layers.map((L, i) => `<div class="lyi ${L.id === selL ? 'sel' : ''}" data-l="${L.id}">${L.type === 'text' ? '𝐓' : '🖼'}
+    <span>${esc(L.type === 'text' ? L.text : (L.name || 'img'))}</span><button class="sm" data-lm="-1" ${i === 0 ? 'disabled' : ''}>↑</button><button class="sm" data-lm="1" ${i === s.layers.length - 1 ? 'disabled' : ''}>↓</button></div>`).join('')
+    : `<div class="hint">${t('noLayers')}</div>`;
+  const L = LY(); if (!L) { $('lyEdit').innerHTML = ''; return; }
+  const pc = v => Math.round(v * 100) + '%';
+  const sel = (f, obj) => `<select data-lf="${f}">${opts(obj, L[f])}</select>`;
+  const rng = (f, min, max, step, lab) => `<label>${lab} <span class="val" data-lv="${f}">${pc(L[f])}</span></label><input type="range" data-lf="${f}" min="${min}" max="${max}" step="${step}" value="${L[f]}">`;
+  let h = '';
+  if (L.type === 'text') h += `<label>${t('lText')}</label><textarea data-lf="text" rows="2">${esc(L.text)}</textarea>
+    <div class="row"><div><label>${t('lFont')}</label>${sel('font', Object.fromEntries(FONTS.map(f => [f, f])))}</div><div><label>${t('lLook')}</label>${sel('look', T[ui].looks)}</div></div>
+    <div class="row" style="align-items:end"><div><label>${t('lColor')}</label><input type="color" data-lf="color" value="${L.color}"></div>
+      <div><label>${t('lBox')}</label><input type="color" data-lf="box_color" value="${L.box_color}"></div>
+      <div><label><input type="checkbox" data-lf="bold" ${L.bold ? 'checked' : ''}> ${t('lBold')}</label></div></div>` + rng('size', 0.02, 0.3, 0.005, t('lSize'));
+  else h += rng('size', 0.05, 1, 0.01, t('lSize')) + `<label><input type="checkbox" data-lf="float" ${L.float ? 'checked' : ''}> ${t('lFloat')}</label>`;
+  h += rng('opacity', 0, 1, 0.05, t('lOpacity'));
+  h += `<label>${t('lPos')}</label><div class="row" style="align-items:center"><div class="pos9" style="flex:0 0 auto;min-width:0">${[0.12, 0.5, 0.88].flatMap(y => [0.12, 0.5, 0.88].map(x => `<button data-p9="${x},${y}">·</button>`)).join('')}</div>
+    <div>${rng('x', 0, 1, 0.005, t('lX'))}${rng('y', 0, 1, 0.005, t('lY'))}</div></div>`;
+  h += `<div class="row"><div><label>${t('lStart')}</label><input type="number" data-lf="start" min="0" step="0.1" value="${L.start}"></div>
+    <div><label>${t('lEnd')}</label><input type="number" data-lf="end" min="0" step="0.1" value="${L.end}"></div></div>`;
+  h += `<div class="row"><div><label>${t('lIn')}</label>${sel('anim_in', T[ui].ain)}</div><div><label>${t('lOut')}</label>${sel('anim_out', T[ui].aout)}</div></div>`;
+  h += `<div class="acts"><button class="sm" data-la="dup">${t('lDup')}</button><button class="sm" data-la="all">${t('lAll')}</button><button class="sm" data-la="del">${t('lDel')}</button></div>`;
+  $('lyEdit').innerHTML = h;
+}
+function layersChanged(full) { if (full) renderLayersPanel(); renderLayers(tnow); renderTimeline(); }
+$('lyEdit').addEventListener('input', e => {
+  const el = e.target, f = el.dataset.lf, L = LY(); if (!f || !L) return;
+  L[f] = el.type === 'checkbox' ? el.checked : (el.type === 'range' || el.type === 'number') ? +el.value : el.value;
+  const lv = $('lyEdit').querySelector(`[data-lv="${f}"]`); if (lv) lv.textContent = Math.round(L[f] * 100) + '%';
+  if (f === 'text') { const sp = $('lyList').querySelector(`[data-l="${L.id}"] span`); if (sp) sp.textContent = L.text; }
+  layersChanged(false); scheduleSave();
+});
+$('lyEdit').addEventListener('click', e => {
+  const p9 = e.target.closest('[data-p9]'), a = e.target.closest('[data-la]'), s = S(), L = LY(); if (!L || !s) return;
+  if (p9) { [L.x, L.y] = p9.dataset.p9.split(',').map(Number); layersChanged(true); scheduleSave(); return; }
+  if (!a) return;
+  if (a.dataset.la === 'del') { s.layers = s.layers.filter(x => x !== L); selL = null; }
+  if (a.dataset.la === 'dup') { const c = { ...L, id:lid(), y:Math.min(L.y + 0.08, 0.95) }; s.layers.push(c); selL = c.id; }
+  if (a.dataset.la === 'all') { P.scenes.forEach(x => { if (x !== s) (x.layers = x.layers || []).push({ ...L, id:lid() }); }); info(t('copiedAll')); }
+  layersChanged(true); save();
+});
+$('lyList').onclick = e => {
+  const it = e.target.closest('[data-l]'), s = S(); if (!it || !s) return;
+  const mv = e.target.closest('[data-lm]');
+  if (mv) { const i = s.layers.findIndex(l => l.id === it.dataset.l), k = i + +mv.dataset.lm; [s.layers[i], s.layers[k]] = [s.layers[k], s.layers[i]]; scheduleSave(); }
+  selL = it.dataset.l; layersChanged(true);
+};
+function addLayer(L) {
+  const s = S(); if (!s) return;
+  L = { id:lid(), x:0.5, y:0.5, start:0, end:0, opacity:1, anim_in:'fade', anim_out:'fade', look:'outline', color:'#ffffff', box_color:'#000000',
+    font:'Arial', bold:false, float:false, text:'', src:'', name:'', ...L };
+  (s.layers = s.layers || []).push(L); selL = L.id; tab = 'layers'; showPrev = false; tnow = null; renderStage(); renderPanel(); renderTimeline(); save();
+}
+$('addTxt').onclick = () => addLayer({ type:'text', text:t('newText'), size:0.09, y:0.18, bold:true, anim_in:'pop', font:'Impact', color:'#ffcc00' });
+$('addImg').onclick = () => {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/webp';
+  inp.onchange = async () => { const fd = new FormData(); fd.append('file', inp.files[0]);
+    try { const r = await fetch(`${API}/projects/${P.id}/assets`, { method:'POST', body:fd }); const d = await r.json(); if (!r.ok) throw new Error(d.detail);
+      addLayer({ type:'image', src:d.src, name:inp.files[0].name, size:0.25, x:0.82, y:0.22 }); } catch (er) { err(er); } };
+  inp.click();
+};
+$('addImgLib').onclick = () => openLib('image', 'layer');
+// arrastrar capas sobre el escenario
+document.addEventListener('pointerdown', e => {
+  const el = e.target.closest('.ly'); if (!el || playing) return;
+  e.preventDefault(); selL = el.dataset.l; const L = LY(); if (!L) return;
+  const r = $('stage').getBoundingClientRect(), ox = e.clientX - L.x * r.width, oy = e.clientY - L.y * r.height;
+  if (tab !== 'layers') { tab = 'layers'; renderPanel(); } else renderLayersPanel();
+  renderLayers(tnow); renderTimeline();
+  const mv = ev => {
+    L.x = Math.round((ev.clientX - ox) / r.width * 1000) / 1000; L.y = Math.round((ev.clientY - oy) / r.height * 1000) / 1000;
+    renderLayers(tnow);
+    ['x', 'y'].forEach(f => { const i = $('lyEdit').querySelector(`input[data-lf="${f}"]`), v = $('lyEdit').querySelector(`[data-lv="${f}"]`); if (i) i.value = L[f]; if (v) v.textContent = Math.round(L[f] * 100) + '%'; });
+  };
+  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); scheduleSave(); };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up);
+});
+addEventListener('resize', () => renderLayers(tnow));
+
+/* ---------- línea de tiempo y reproducción aproximada ---------- */
+function renderTimeline() {
+  if (!P) return;
+  $('tlScenes').innerHTML = P.scenes.map((s, i) => `<div class="tl-sc ${s.id === cur ? 'sel' : ''}" data-id="${s.id}" title="${esc(s.text)}"
+    style="flex:${sceneDur(s)};${s.image ? `background-image:url('${file(s.image, s.image_rev)}')` : ''}"><b>${i + 1}</b><i>${sceneDur(s).toFixed(1)}s</i>
+    ${i < P.scenes.length - 1 && s.transition !== 'none' ? '<span class="tr"></span>' : ''}</div>`).join('');
+  const s = S(); if (!s) { $('tlArea').innerHTML = ''; return; }
+  const dur = sceneDur(s), pct = v => (100 * v / dur).toFixed(3) + '%', step = dur > 20 ? 5 : dur > 8 ? 2 : 1;
+  let h = `<div class="tl-ruler">${Array.from({ length:Math.floor(dur / step) + 1 }, (_, k) => `<span style="left:${pct(k * step)}">${k * step}s</span>`).join('')}</div>`;
+  if (s.voice) h += `<div class="tl-row voice"><div class="tl-bar" style="left:${pct(0.2)};width:${pct(Math.max(Math.min(s.voice_dur || 0, dur - 0.2), 0))}">🔊 ${t('voiceTrack')}</div></div>`;
+  h += (s.layers || []).map(L => { const [a, b] = layerSpan(L, dur);
+    return `<div class="tl-row"><div class="tl-bar ${L.id === selL ? 'sel' : ''}" data-l="${L.id}" style="left:${pct(a)};width:${pct(b - a)}"><span class="hd l"></span>${L.type === 'text' ? '𝐓 ' + esc(L.text) : '🖼 ' + esc(L.name || '')}<span class="hd r"></span></div></div>`; }).join('');
+  $('tlArea').innerHTML = h + `<div class="tl-ph" id="tlPh"></div>`;
+  $('tlScrub').max = dur.toFixed(2); $('tlScrub').value = tnow || 0; updTime();
+}
+function updTime() {
+  const s = S(); if (!s) return; const dur = sceneDur(s);
+  $('tlTime').textContent = `${(tnow || 0).toFixed(1)} / ${dur.toFixed(1)} s`;
+  const ph = $('tlPh'); if (ph) ph.style.left = (100 * Math.min(tnow || 0, dur) / dur) + '%';
+}
+$('tlScenes').onclick = e => { const it = e.target.closest('.tl-sc'); if (!it || playing) return; cur = it.dataset.id; tnow = null; selL = null; renderAll(); };
+$('tlScrub').oninput = () => { tnow = +$('tlScrub').value; if (showPrev || !$('lyr')) { showPrev = false; renderStage(); } renderLayers(tnow); applyMotion(tnow); updTime(); };
+$('tlArea').addEventListener('pointerdown', e => {
+  const bar = e.target.closest('.tl-bar[data-l]'), s = S(); if (!bar || !s || playing) return; e.preventDefault();
+  const L = s.layers.find(l => l.id === bar.dataset.l); selL = L.id;
+  const dur = sceneDur(s), W = $('tlArea').getBoundingClientRect().width;
+  const mode = e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : 'm';
+  const [a0, b0] = layerSpan(L, dur), x0 = e.clientX, snap = v => Math.round(v * 10) / 10;
+  let a = a0, b = b0;
+  const mv = ev => { const d = (ev.clientX - x0) / W * dur;
+    if (mode === 'm') { const len = b0 - a0; a = Math.min(Math.max(a0 + d, 0), dur - len); b = a + len; }
+    else if (mode === 'l') a = Math.min(Math.max(a0 + d, 0), b0 - 0.2); else b = Math.max(Math.min(b0 + d, dur), a0 + 0.2);
+    L.start = snap(a); L.end = b >= dur - 0.05 ? 0 : snap(b);
+    bar.style.left = (100 * a / dur) + '%'; bar.style.width = (100 * (b - a) / dur) + '%'; };
+  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); tab = 'layers'; renderPanel(); renderTimeline(); renderLayers(tnow); scheduleSave(); };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up);
+});
+// movimiento de cámara aproximado con CSS (el render real usa FFmpeg)
+function applyMotion(tt) {
+  const img = document.querySelector('#stage .mediawrap img'), s = S(); if (!img || !s) return;
+  if (tt == null) { img.style.transform = ''; return; }
+  const p = Math.min(tt / sceneDur(s), 1), k = s.intensity ?? 1, PI2 = 2 * Math.PI;
+  const pan = (z, q, axis) => { const m = (z - 1) / 2 * 100; return `scale(${z}) translate${axis}(${(m - 2 * m * q) / z}%)`; };
+  const tr = {
+    zoom_in:() => `scale(${1 + 0.15 * k * p})`, zoom_out:() => `scale(${1 + 0.15 * k * (1 - p)})`,
+    pan_right:() => pan(1 + 0.12 * k, p, 'X'), pan_left:() => pan(1 + 0.12 * k, 1 - p, 'X'),
+    slide_down:() => pan(1 + 0.12 * k, p, 'Y'), slide_up:() => pan(1 + 0.12 * k, 1 - p, 'Y'),
+    ken_burns:() => `scale(${1 + 0.2 * k * p}) translate(${-3 * k * p}%, ${2 * k * p}%)`,
+    drift:() => `scale(${1.08 + 0.04 * k}) translate(${3 * k * Math.sin(PI2 * tt / 9)}%, ${3 * k * Math.sin(PI2 * tt / 13 + 1)}%)`,
+    tilt:() => `scale(${1.08 + 0.1 * k}) rotate(${0.06 * k * Math.sin(PI2 * tt / 5)}rad)`,
+    vortex:() => `scale(${1.3 + 0.2 * k * p}) rotate(${0.18 * k * p}rad)`,
+    pulse:() => `scale(${1.01 + 0.05 * k * Math.abs(Math.sin(Math.PI * tt / 0.9)) ** 3})`,
+    bounce:() => `scale(${1 + 0.1 * k}) translateY(${-4 * k * Math.abs(Math.sin(Math.PI * tt))}%)`,
+    rotate3d:() => `perspective(900px) rotateY(${8 * k * Math.sin(PI2 * tt / 6)}deg) scale(1.08)`,
+  }[s.motion];
+  img.style.transform = tr ? tr() : '';
+}
+let curAudio = null;
+async function play(all) {
+  stopPlay();
+  const list = all ? P.scenes.slice() : [S()]; if (!list[0]) return;
+  const token = {}; playing = token; showPrev = false;
+  for (const s of list) {
+    if (playing !== token) return;
+    cur = s.id; tnow = 0; renderList(); renderStage(); renderPanel(); renderTimeline();
+    const dur = sceneDur(s);
+    if (s.voice) { const au = curAudio = new Audio(file(s.voice, s.voice_rev)); au.volume = Math.min(1, s.voice_src === 'upload' ? (s.volume ?? P.voice.volume) : 1);
+      setTimeout(() => { if (playing === token) au.play().catch(() => {}); }, 200); }
+    const vid = document.querySelector('#stage .mediawrap video'); if (vid) { vid.currentTime = 0; vid.play().catch(() => {}); }
+    const t0 = performance.now();
+    await new Promise(res => { const step = () => {
+      if (playing !== token) return res();
+      tnow = (performance.now() - t0) / 1000; if (tnow >= dur) return res();
+      renderLayers(tnow); applyMotion(tnow); updTime(); $('tlScrub').value = tnow; requestAnimationFrame(step); };
+      requestAnimationFrame(step); });
+    if (curAudio) curAudio.pause();
+  }
+  if (playing === token) { playing = null; tnow = null; renderStage(); renderTimeline(); }
+}
+function stopPlay() { playing = null; if (curAudio) curAudio.pause(); }
+$('playScene').onclick = () => play(false);
+$('playAll').onclick = () => play(true);
+$('stopPlay').onclick = () => { stopPlay(); tnow = null; renderStage(); renderTimeline(); };
 
 (async () => {
   [eng, CAT, MUSIC] = await Promise.all([j('/engines'), j('/catalog'), j('/library/music')]);
