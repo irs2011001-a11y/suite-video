@@ -67,7 +67,7 @@ Por escena: `motion` (still, zoom_in, zoom_out, pan_right, pan_left, parallax_h,
 ## Especificación Guía / Studio (usuario, 2026-12-14)
 - **Guía** (asistente): idea o guion → ideas sugeridas → formato 16:9 / 9:16 / 1:1 → nº de escenas → estilo visual (lista de ~29) → personajes (desde guion, subir, biblioteca) → organizador de escenas (prompt, personajes, voz, añadir) → voz (narrador o por personaje; estilos estándar, amigable, profesional, energético, calmado, dramático, educativo, podcast; prompt opcional) → música (subida/biblioteca; estilos; generada = no viable en CPU) → resumen (escenas, duración, personajes, tiempo estimado) → "Crear video" con progreso por etapa y por escena → exportar 720p/1080p/2K, 24/30/60 FPS, calidad borrador/media/alta/ultra.
 - **Studio** (editor): formato, panel de escenas con selector de imagen/video, voces (velocidad, volumen, sincronizar), guion propio, subtítulos, capas de texto e imagen con animación y tiempos, efectos con intensidad y "sincronizar todo", transiciones, vista previa con línea de tiempo, exportar.
-- Fases: 1 Guía ✅ · 2 Studio básico ✅ · 3 Studio avanzado (capas, línea de tiempo) ✅ · 4 Extras (Ollama, upscale, IP-Adapter, subtítulos).
+- Fases: 1 Guía ✅ · 2 Studio básico ✅ · 3 Studio avanzado (capas, línea de tiempo) ✅ · 4 Extras (Ollama, ampliador) ✅ · IP-Adapter descartado.
 
 ## Fase 1 implementada (2026-12-14)
 - `static/index.html` = portada con tarjetas Guía / Studio + proyectos recientes; `guia.html` asistente de 6 pasos; `studio.html` = editor MVP (+1:1, transición por escena).
@@ -96,3 +96,13 @@ Por escena: `motion` (still, zoom_in, zoom_out, pan_right, pan_left, parallax_h,
 - Imágenes de capa en `projects/<id>/assets/` (`POST assets`, `POST assets/from_media`); también aparecen en la biblioteca de medios.
 - Studio: pestaña Capas (editar, 9 posiciones, duplicar, copiar a todas, ordenar), arrastre de capas sobre el escenario, línea de tiempo (escenas proporcionales con marca de transición, pista de voz, barras de capas arrastrables y redimensionables, cursor) y reproducción aproximada en el navegador (CSS imita movimientos y animaciones; audio de la voz). El render real sigue siendo FFmpeg.
 - Medido: clip 4 s con 3 textos + 1 imagen + subtítulos ≈ 7 s (720p ultrafast); proyecto 2 escenas 9:16 ≈ 22 s.
+
+## Fase 4 implementada (2026-12-16): Ollama y ampliador
+- Ollama 0.40.22 instalado (instalador oficial firmado, `%LOCALAPPDATA%\Programs\Ollama`) + modelo `qwen2.5:3b` (1,9 GB). La suite usa el primer modelo de `/api/tags`.
+- Medido (i3, CPU): idea→guion 4 escenas ≈ 36–39 s; detectar personajes ≈ 11 s; mejorar prompt de una escena ≈ 13–20 s.
+- `scripts.llm_scenes` exige prompts en inglés; si un prompt sale en español (`looks_english`), segunda pasada `llm_translate_prompts`. Igual en `llm_image_prompt`.
+- Studio: botón "✨ Mejorar prompt con IA" (`POST scenes/{sid}/prompt_ai`, no guarda; rellena el campo).
+- Ampliador: Real-ESRGAN `realesr-general-x4v3.pth` (4,9 MB, `data/upscale/`), arquitectura SRVGGNetCompact escrita en `upworker.py` (sin pip extra; corre en `data/spike/venv`), por mosaicos de 256 px. ×4 y luego máx. 2560 px de ancho; imágenes ≥ 1280 px no se tocan.
+- Medido: 640×360 → 2560×1440 ≈ 13 s (+ carga ≈ 10 s); 1536×1024 ≈ 69 s (por eso se omiten las grandes).
+- Proyecto `upscale` (por defecto true): tras generar imágenes IA se amplían en el mismo trabajo. `POST /projects/{pid}/upscale` (Select) amplía las existentes (también subidas pequeñas; JPG → PNG). Studio: "Ampliar ×4" (escena), "Ampliar todas" y casilla en "Crear y exportar".
+- IP-Adapter descartado: solo existe para SD 1.5/SDXL, no para SD-Turbo (SD 2.1). La consistencia se cubre con imagen de referencia (img2img) + ficha de personaje.

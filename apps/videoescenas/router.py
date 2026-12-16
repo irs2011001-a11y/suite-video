@@ -103,6 +103,7 @@ def norm(p: dict) -> dict:
     p.setdefault("music", {"id": None, "style": "standard", "volume": 0.25, "prompt": "", "duck": True})
     p.setdefault("export", {"resolution": "720", "fps": 30, "quality": "medium"})
     p.setdefault("subtitles", dict(SUBS_DEFAULT))
+    p.setdefault("upscale", True)    # ampliar ×4 las imágenes generadas por IA (si el ampliador está instalado)
     base = new_scene()
     for s in p.get("scenes", []):
         for k, v in base.items():
@@ -172,7 +173,8 @@ def scene_dur(s: dict) -> float:
 def engines():
     models = scripts.ollama_models()
     return {"ollama": {"available": models is not None, "models": models or []},
-            "images": {"available": images.available()}, "depth": {"available": images.available()},
+            "images": {"available": images.available()}, "upscale": {"available": images.upscale_available()},
+            "depth": {"available": images.available()},
             "voice": {"available": True, "engine": "Piper" if voice.piper_available() else "Windows SAPI",
                       "piper": voice.piper_available()}}
 
@@ -275,6 +277,8 @@ def put_project(pid: str, body: dict = Body(...)):
                       "style": m.get("style") if m.get("style") in catalog.MUSIC_STYLES else "standard",
                       "volume": _num(m.get("volume"), 0.0, 1.0, 0.25), "prompt": str(m.get("prompt", "")),
                       "duck": bool(m.get("duck", True))}
+    if "upscale" in body:
+        p["upscale"] = bool(body["upscale"])
     if isinstance(body.get("export"), dict):
         e = body["export"]
         p["export"] = {"resolution": e.get("resolution") if e.get("resolution") in catalog.RESOLUTIONS else "720",
@@ -659,8 +663,77 @@ def _images_task(pid: str, p: dict, todo: list[dict], progress, lo: float = 0.0,
             save(pid, p2)
             scene_state(pid, todo[d - 1]["id"], "image_done")
 
+    up = bool(p.get("upscale")) and images.upscale_available()
+    mid = lo + (hi - lo) * (0.8 if up else 1.0)
+    hi_gen, hi = hi, mid   # cb usa lo..hi para la generación
     progress(f"Cargando modelo de imágenes… (0/{len(items)})", lo + 0.02 * (hi - lo))
     images.generate(items, p["aspect"], p["seed"], cb)
+    if up:
+        _upscale_task(pid, todo, progress, mid, hi_gen)
+
+
+def _upscale_task(pid: str, todo: list[dict], progress, lo: float = 0.0, hi: float = 1.0) -> int:
+    """Amplía ×4 la imagen de cada escena (las ya grandes se dejan). Devuelve cuántas cambiaron."""
+    d = PROJECTS / pid
+    items, before = [], {}
+    for s in todo:
+        cur = load(pid)
+        s2 = next((x for x in cur["scenes"] if x["id"] == s["id"]), None)
+        if not s2 or not s2.get("image") or not (d / s2["image"]).exists():
+            continue
+        out = d / "scenes" / s["id"] / "image.png"
+        before[s["id"]] = out.stat().st_mtime_ns if out.exists() else 0
+        items.append({"in": d / s2["image"], "out": out, "sid": s["id"]})
+    if not items:
+        return 0
+    progress(f"Ampliando imágenes ×4… (0/{len(items)})", lo)
+    images.upscale(items, lambda k, n: progress(f"Ampliando imagen {k}/{n} (≈15 s c/u)", lo + (hi - lo) * k / n))
+    p2, changed = load(pid), 0
+    for it in items:
+        out = it["out"]
+        if out.exists() and out.stat().st_mtime_ns != before[it["sid"]]:
+            for s in p2["scenes"]:
+                if s["id"] == it["sid"]:
+                    for old in out.parent.glob("image.*"):
+                        if old.suffix != ".png":
+                            old.unlink()
+                    s["image"] = f"scenes/{s['id']}/image.png"
+                    s["image_rev"] += 1
+                    changed += 1
+    save(pid, p2)
+    return changed
+
+
+@router.post("/projects/{pid}/scenes/{sid}/prompt_ai")
+def prompt_ai(pid: str, sid: str):
+    """Ollama propone el prompt de imagen de la escena (no se guarda: Studio lo pone en el campo)."""
+    models = scripts.ollama_models()
+    if not models:
+        raise HTTPException(400, "Ollama no está disponible")
+    p = load(pid)
+    s = _scene(p, sid)
+    try:
+        txt = scripts.llm_image_prompt(s["text"], s["image_prompt"], [c["description"] for c in scene_chars(p, s)], models[0])
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"Ollama: {e}") from e
+    return {"image_prompt": txt}
+
+
+@router.post("/projects/{pid}/upscale")
+def upscale_images(pid: str, req: Select):
+    """Amplía ×4 (Real-ESRGAN) las imágenes de las escenas elegidas; las de ≥1280 px de ancho no cambian."""
+    if not images.upscale_available():
+        raise HTTPException(400, "Ampliador no instalado")
+    p = load(pid)
+    todo = [s for s in pick(p, req, "image") if s.get("image") and not s.get("video")]
+    if not todo:
+        raise HTTPException(400, "No hay imágenes para ampliar")
+
+    def task(progress):
+        n = _upscale_task(pid, todo, progress, 0.02, 1.0)
+        progress(f"Ampliadas: {n} de {len(todo)}", 1.0)
+
+    return start_job(pid, "upscale", task)
 
 
 @router.post("/projects/{pid}/images")
@@ -1030,6 +1103,8 @@ def plan(p: dict) -> dict:
     scale = (catalog.RESOLUTIONS[ex["resolution"]] / 720) ** 2 * ex["fps"] / 30
     qf = {"draft": 0.5, "medium": 1.0, "high": 1.7, "ultra": 2.8}[ex["quality"]]
     t_img = (60 + 45 * len(imgs)) if imgs else 0
+    if imgs and p.get("upscale") and images.upscale_available():
+        t_img += 5 + 15 * len(imgs)
     t_voice = (4 + 2.5 * len(voices)) if voices else 0
     t_render, total_dur = 0.0, 0.0
     for s in sc:

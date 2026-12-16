@@ -66,8 +66,8 @@ def llm_scenes(mode: str, text: str, lang: str, count: int, model: str) -> list[
         task = f"Split this script into about {count} scenes, keeping the original wording, in {name}."
     prompt = (
         f"{task}\nFor each scene give: 'text' (narration, 1-3 short sentences, in {name}) and "
-        "'image_prompt' (a vivid visual description in English, no character names beyond what is needed, "
-        "max 25 words). Reply ONLY with JSON: {\"scenes\":[{\"text\":\"...\",\"image_prompt\":\"...\"}]}\n\n"
+        "'image_prompt' (a vivid visual description ALWAYS written in ENGLISH, even when the narration is in another "
+        "language; describe the characters' look instead of their names, max 25 words). Reply ONLY with JSON: {\"scenes\":[{\"text\":\"...\",\"image_prompt\":\"...\"}]}\n\n"
         f"INPUT:\n{text}"
     )
     body = json.dumps({"model": model, "prompt": prompt, "stream": False, "format": "json"}).encode()
@@ -79,7 +79,35 @@ def llm_scenes(mode: str, text: str, lang: str, count: int, model: str) -> list[
            for s in scenes if str(s.get("text", "")).strip()]
     if not out:
         raise RuntimeError("El modelo no devolvió escenas")
+    bad = [i for i, s in enumerate(out) if not s["image_prompt"] or not looks_english(s["image_prompt"])]
+    if bad:   # los modelos pequeños a veces escriben el prompt en el idioma del guion
+        fixed = llm_translate_prompts([out[i]["image_prompt"] or out[i]["text"] for i in bad], model)
+        for i, t in zip(bad, fixed):
+            out[i]["image_prompt"] = t
     return out
+
+
+_ES = {"el", "la", "los", "las", "de", "del", "con", "por", "una", "un", "que", "en", "su", "sus", "y", "se", "al", "sobre"}
+_EN = {"the", "a", "an", "of", "with", "on", "in", "and", "at", "its", "his", "her", "under", "over", "by"}
+
+
+def looks_english(t: str) -> bool:
+    w = re.findall(r"[a-záéíóúñü]+", t.lower())
+    return sum(x in _EN for x in w) >= sum(x in _ES for x in w) and not re.search(r"[áéíóúñ¿¡]", t.lower())
+
+
+def llm_translate_prompts(prompts: list[str], model: str) -> list[str]:
+    prompt = ("Translate each image description to English (visual description, max 25 words each, keep the order). "
+              'Reply ONLY JSON: {"prompts":["..."]}\n\n' + json.dumps(prompts, ensure_ascii=False))
+    body = json.dumps({"model": model, "prompt": prompt, "stream": False, "format": "json",
+                       "options": {"temperature": 0.2}}).encode()
+    req = urllib.request.Request(f"{OLLAMA}/api/generate", body, {"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=300) as r:
+            got = [str(x).strip() for x in json.loads(json.load(r)["response"]).get("prompts", [])]
+    except Exception:  # noqa: BLE001
+        got = []
+    return [g if g else p for g, p in zip(got + [""] * len(prompts), prompts)]
 
 
 def split_count(text: str, n: int) -> list[str]:
@@ -131,3 +159,24 @@ def llm_characters(text: str, model: str) -> list[dict]:
         raw = json.load(r)["response"]
     return [{"name": str(c.get("name", "")).strip(), "description": str(c.get("description", "")).strip()}
             for c in json.loads(raw).get("characters", []) if str(c.get("name", "")).strip()]
+
+
+def llm_image_prompt(text: str, current: str, characters: list[str], model: str) -> str:
+    """Prompt de imagen en inglés para una escena (para SD-Turbo: concreto, visual, sin texto escrito)."""
+    who = "; ".join(c for c in characters if c) or "none"
+    prompt = ("Write ONE image prompt in English for an illustration of this video scene. Describe only what is visible: "
+              "subject, action, setting, lighting, camera framing. Max 30 words, no names, no text or letters in the image. "
+              f"Characters present (keep their look): {who}.\n"
+              f"Scene narration: {text.strip() or '(none)'}\nCurrent prompt (improve it if useful): {current.strip() or '(none)'}\n"
+              'Reply ONLY JSON: {"image_prompt":"..."}')
+    body = json.dumps({"model": model, "prompt": prompt, "stream": False, "format": "json",
+                       "options": {"temperature": 0.4}}).encode()
+    req = urllib.request.Request(f"{OLLAMA}/api/generate", body, {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=300) as r:
+        raw = json.load(r)["response"]
+    out = " ".join(str(json.loads(raw).get("image_prompt", "")).split())
+    if not out:
+        raise RuntimeError("El modelo no devolvió un prompt")
+    if not looks_english(out):
+        out = llm_translate_prompts([out], model)[0]
+    return out[:400]

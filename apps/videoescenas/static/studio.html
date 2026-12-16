@@ -153,6 +153,8 @@
       </div>
       <div class="row" style="align-items:end">
         <div><label><input type="checkbox" id="subOn"> <span data-i="subs">Subtítulos quemados</span></label></div>
+        <div><label><input type="checkbox" id="upOn"> <span data-i="upOn">Ampliar ×4 imágenes IA</span></label>
+          <button id="upAll" data-i="upAll" style="margin-top:2px">Ampliar todas</button></div>
         <div><label data-i="subPos">Posición</label><select id="subPos"></select></div>
         <div><label data-i="subSize">Tamaño</label><select id="subSize"></select></div>
         <div><label data-i="subLook">Estilo</label><select id="subLook"></select></div>
@@ -203,8 +205,10 @@
           <button id="genImg" class="pri" data-i="genImg">Generar con IA</button>
           <button id="upImg" data-i="upImg">Subir</button>
           <button id="libImg" data-i="lib">Biblioteca</button>
+          <button id="upImg4" data-i="upscale4">Ampliar ×4</button>
         </div>
         <label data-i="prompt">Prompt de imagen (inglés)</label><textarea id="f_prompt" rows="3"></textarea>
+        <div class="acts" style="margin-top:4px"><button id="promptAI" data-i="promptAI">✨ Mejorar prompt con IA</button></div>
         <div id="charBox"><label data-i="chars">Personajes en la escena</label><div class="chips" id="chips"></div></div>
         <div class="sep"></div>
         <label data-i="refH">Imagen de referencia (la IA parte de ella)</label>
@@ -310,7 +314,7 @@ const T = {
     q:{draft:'Borrador',medium:'Media',high:'Alta',ultra:'Ultra'}, outH:'Video final', dl:'Descargar MP4', scriptH:'Guion → escenas',
     scriptPh:'Pega tu guion, o escribe de qué trata el video…', lang:'Idioma', mode:'Modo', mRules:'Dividir por reglas (sin IA)', mLlmS:'Dividir con Ollama',
     mLlmI:'Crear guion desde una idea (Ollama)', count:'Nº de escenas (0 = auto)', genScenes:'Crear escenas', seed:'Semilla', style:'Estilo visual (prompt en inglés)',
-    tImg:'Imagen', tVid:'Video', tVoice:'Voz', tText:'Texto', tAnim:'Animación', genImg:'Generar con IA', genImgRef:'Generar desde referencia', upImg:'Subir', lib:'Biblioteca',
+    tImg:'Imagen', tVid:'Video', tVoice:'Voz', tText:'Texto', tAnim:'Animación', genImg:'Generar con IA', genImgRef:'Generar desde referencia', upImg:'Subir', lib:'Biblioteca', upscale4:'Ampliar ×4', promptAI:'✨ Mejorar prompt con IA', promptAIwait:'Pensando… (≈30 s)', upOn:'Ampliar ×4 imágenes IA', upAll:'Ampliar todas', noOllama:'Instala Ollama para usar esto',
     prompt:'Prompt de imagen (inglés)', chars:'Personajes en la escena', refH:'Imagen de referencia (la IA parte de ella)', upRef:'Subir', refCur:'Usar imagen actual',
     refDel:'Quitar', refStr:'Cambio respecto a la referencia', refHint:'Bajo = se parece mucho a la referencia; alto = más libertad.', portrait:'Retrato de',
     upVid:'Subir video (máx. 300 MB)', delVid:'Quitar video', vidHint:'El video reemplaza la imagen animada y se recorta o repite a la duración de la escena. Generar video con IA no es viable sin GPU.',
@@ -344,7 +348,7 @@ const T = {
     q:{draft:'Draft',medium:'Medium',high:'High',ultra:'Ultra'}, outH:'Final video', dl:'Download MP4', scriptH:'Script → scenes',
     scriptPh:'Paste your script, or describe what the video is about…', lang:'Language', mode:'Mode', mRules:'Split by rules (no AI)', mLlmS:'Split with Ollama',
     mLlmI:'Write script from an idea (Ollama)', count:'Scenes (0 = auto)', genScenes:'Create scenes', seed:'Seed', style:'Visual style (English prompt)',
-    tImg:'Image', tVid:'Video', tVoice:'Voice', tText:'Text', tAnim:'Animation', genImg:'Generate with AI', genImgRef:'Generate from reference', upImg:'Upload', lib:'Library',
+    tImg:'Image', tVid:'Video', tVoice:'Voice', tText:'Text', tAnim:'Animation', genImg:'Generate with AI', genImgRef:'Generate from reference', upImg:'Upload', lib:'Library', upscale4:'Upscale ×4', promptAI:'✨ Improve prompt with AI', promptAIwait:'Thinking… (≈30 s)', upOn:'Upscale AI images ×4', upAll:'Upscale all', noOllama:'Install Ollama to use this',
     prompt:'Image prompt (English)', chars:'Characters in the scene', refH:'Reference image (AI starts from it)', upRef:'Upload', refCur:'Use current image',
     refDel:'Remove', refStr:'Change from reference', refHint:'Low = very close to the reference; high = more freedom.', portrait:'Portrait of',
     upVid:'Upload video (max 300 MB)', delVid:'Remove video', vidHint:'The video replaces the animated image and is trimmed or looped to the scene length. AI video generation is not viable without a GPU.',
@@ -437,7 +441,7 @@ function fillProject() {
   $('exRes').value = P.export.resolution; $('exFps').value = P.export.fps; $('exQ').value = P.export.quality;
   $('music').innerHTML = `<option value="">${t('noMusic')}</option>` + MUSIC.map(m => `<option value="${m.id}">${esc(m.name)} · ${Math.round(m.duration)} s</option>`).join('');
   $('music').value = P.music.id || ''; $('musVol').value = P.music.volume; $('musVolV').textContent = Math.round(P.music.volume * 100) + '%';
-  const sb = P.subtitles; $('subOn').checked = sb.enabled; $('subPos').value = sb.position; $('subSize').value = sb.size; $('subLook').value = sb.look;
+  $('upOn').checked = P.upscale !== false; const sb = P.subtitles; $('subOn').checked = sb.enabled; $('subPos').value = sb.position; $('subSize').value = sb.size; $('subLook').value = sb.look;
   $('pVoice').innerHTML = voiceOptions(P.voice.narrator, false); $('pVoice').value = P.voice.narrator; $('pStyle').value = P.voice.style;
 }
 function showOutput() {
@@ -517,6 +521,9 @@ function renderPanel() {
 function setBtns() {
   ['genScenes', 'imgMiss', 'voiceAll', 'build', 'prevBtn', 'genVoice'].forEach(id => { $(id).disabled = busy || (id !== 'genScenes' && !S()); });
   if (S()) $('genImg').disabled = busy || !(eng && eng.images.available);
+  const up = !!(eng && eng.upscale && eng.upscale.available), ol = !!(eng && eng.ollama.available), s = S();
+  $('upImg4').disabled = busy || !up || !s || !s.image || !!s.video; $('upAll').disabled = busy || !up; $('upOn').disabled = !up;
+  $('promptAI').disabled = busy || !ol || !s; $('promptAI').title = ol ? '' : t('noOllama');
 }
 
 /* ---------- guardar ---------- */
@@ -524,7 +531,7 @@ function scheduleSave() { clearTimeout(saveT); saveT = setTimeout(save, 600); }
 async function save() {
   clearTimeout(saveT); if (!P) return;
   const body = { title:P.title, aspect:P.aspect, lang:P.lang, seed:P.seed, style:P.style, script:P.script, export:P.export, music:P.music,
-    subtitles:P.subtitles, voice:P.voice,
+    subtitles:P.subtitles, voice:P.voice, upscale:P.upscale,
     scenes:P.scenes.map(s => ({ id:s.id, text:s.text, image_prompt:s.image_prompt, duration:s.duration, motion:s.motion, effect:s.effect, particles:s.particles,
       transition:s.transition, intensity:s.intensity, caption:s.caption, characters:s.characters, speaker:s.speaker, voice_id:s.voice_id,
       speed:s.speed, volume:s.volume, ref_strength:s.ref_strength, layers:s.layers || [] })) };
@@ -651,6 +658,17 @@ pbind('style', v => { P.style = v; }); pbind('script', v => { P.script = v; });
 pbind('exRes', v => { P.export.resolution = v; }); pbind('exFps', v => { P.export.fps = +v; }); pbind('exQ', v => { P.export.quality = v; });
 pbind('music', v => { P.music.id = v || null; });
 pbind('musVol', v => { P.music.volume = +v; $('musVolV').textContent = Math.round(v * 100) + '%'; });
+$('upOn').onchange = () => { P.upscale = $('upOn').checked; save(); };
+$('upAll').onclick = () => run(() => post(`/projects/${P.id}/upscale`, {}));
+$('upImg4').onclick = () => run(() => post(`/projects/${P.id}/upscale`, { scene_ids:[cur] }));
+$('promptAI').onclick = async () => {
+  const b = $('promptAI'), s = S(); if (!s) return;
+  b.disabled = true; b.textContent = t('promptAIwait');
+  try { await save(); const r = await post(`/projects/${P.id}/scenes/${s.id}/prompt_ai`, {});
+    s.image_prompt = r.image_prompt; $('f_prompt').value = r.image_prompt; scheduleSave(); }
+  catch (e) { err(e); }
+  finally { b.textContent = t('promptAI'); setBtns(); }
+};
 $('subOn').onchange = () => { P.subtitles.enabled = $('subOn').checked; save(); };
 pbind('subPos', v => { P.subtitles.position = v; }); pbind('subSize', v => { P.subtitles.size = v; }); pbind('subLook', v => { P.subtitles.look = v; });
 $('aspect').onchange = () => { P.aspect = $('aspect').value; renderStage(); save(); };
