@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quitar marcas de agua</title>
+<link rel="icon" type="image/png" href="/favicon.png">
+<style>
+  :root { --bg:#14161c; --card:#1e212b; --line:#2e3340; --txt:#e8eaf0; --mut:#9aa1b2; --acc:#ffb703; --z:#3ddc97; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.4 system-ui,Segoe UI,sans-serif; background:var(--bg); color:var(--txt); }
+  header { padding:14px 22px; border-bottom:1px solid var(--line); font-weight:600; font-size:17px; }
+  main { display:grid; grid-template-columns:minmax(320px,1fr) 370px; gap:18px; padding:18px 22px; max-width:1350px; margin:auto; }
+  @media (max-width:900px){ main{grid-template-columns:1fr;} }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:14px; }
+  h3 { margin:0 0 10px; font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--mut); }
+  label { display:block; font-size:13px; color:var(--mut); margin:8px 0 3px; }
+  input[type=range]{ width:100%; }
+  input[type=number]{ width:100%; background:#151820; color:var(--txt); border:1px solid var(--line); border-radius:6px; padding:5px 6px; }
+  button { background:var(--acc); color:#1b1500; border:none; border-radius:8px; padding:9px 14px; font-weight:600; cursor:pointer; font-size:14px; }
+  button.sec { background:#2b2f3c; color:var(--txt); }
+  button.x { background:none; color:var(--mut); padding:2px 6px; font-size:16px; }
+  button:disabled { opacity:.5; cursor:default; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .row > * { flex:1; min-width:100px; }
+  #stage { position:relative; background:#000; border-radius:10px; overflow:hidden; user-select:none; }
+  #stage img, #stage video { display:block; width:100%; }
+  #cv { position:absolute; inset:0; width:100%; height:100%; cursor:crosshair; }
+  #drop { border:2px dashed var(--line); border-radius:12px; padding:40px 10px; text-align:center; color:var(--mut); cursor:pointer; }
+  #drop.over { border-color:var(--acc); color:var(--txt); }
+  .opts { display:grid; grid-template-columns:1fr; gap:8px; }
+  .opts label { margin:0; border:1px solid var(--line); border-radius:8px; padding:8px; cursor:pointer; color:var(--txt); }
+  .opts label small { display:block; }
+  .opts input { display:none; }
+  .opts input:checked + span { color:var(--acc); font-weight:700; }
+  .opts label:has(input:checked) { border-color:var(--acc); }
+  .zone { border:1px solid var(--line); border-radius:8px; padding:8px; margin-bottom:8px; }
+  .zone .head { display:flex; justify-content:space-between; align-items:center; font-size:13px; }
+  .zone .head b { color:var(--z); }
+  .zone .row label { margin:2px 0; }
+  #msg { font-size:13px; color:var(--mut); margin-top:6px; min-height:18px; }
+  .bar { height:8px; background:#2b2f3c; border-radius:4px; overflow:hidden; margin-top:8px; }
+  .bar div { height:100%; width:0; background:var(--acc); transition:width .3s; }
+  .tabs { display:flex; gap:6px; margin-bottom:10px; }
+  .tabs button { flex:none; padding:6px 12px; font-size:13px; }
+  .tabs button.on { outline:2px solid var(--acc); }
+  .hidden { display:none !important; }
+  small { color:var(--mut); }
+  .note { font-size:12px; color:var(--mut); margin-top:10px; }
+</style>
+</head>
+<body>
+<header><a href="/" style="color:inherit;text-decoration:none" title="Volver a Suite Video">← Suite Video</a> &nbsp;·&nbsp; 🧽 Quitar marcas <small>· local y gratis</small></header>
+<main>
+  <section>
+    <div class="card">
+      <div id="drop">Arrastra tu video aquí o haz clic para elegirlo<input id="file" type="file" accept="video/*" class="hidden"></div>
+      <div id="work" class="hidden">
+        <div class="tabs">
+          <button class="sec on" data-v="edit">✏️ Marcar zonas</button>
+          <button class="sec" data-v="prev" disabled>👁 Vista previa</button>
+          <button class="sec" data-v="out" disabled>🎬 Resultado</button>
+        </div>
+        <div id="stage">
+          <img id="img" alt="">
+          <canvas id="cv"></canvas>
+          <img id="prev" class="hidden" alt="">
+          <video id="out" class="hidden" controls></video>
+        </div>
+        <label>Fotograma: <span id="tV">0.0</span> s</label>
+        <input id="t" type="range" min="0" max="1" step="0.05" value="1">
+        <small>Dibuja un rectángulo sobre la marca arrastrando el ratón. Puedes marcar varias zonas.</small>
+      </div>
+    </div>
+  </section>
+  <aside>
+    <div class="card">
+      <h3>1 · Zonas</h3>
+      <div class="row" style="margin-bottom:10px">
+        <button class="sec" id="btnDet" disabled>🔍 Detectar marca</button>
+        <button class="sec" id="btnClr" disabled>Borrar todas</button>
+      </div>
+      <div id="zones"><small>Aún no hay zonas.</small></div>
+    </div>
+    <div class="card">
+      <h3>2 · Método</h3>
+      <div class="opts">
+        <label><input type="radio" name="method" value="delogo" checked><span>Rápido</span><small>Rellena con los píxeles del borde (FFmpeg). Segundos.</small></label>
+        <label><input type="radio" name="method" value="inpaint"><span>Inteligente</span><small>Reconstruye cada fotograma (OpenCV). Mejor en fondos con detalle; ~4× más lento.</small></label>
+        <label><input type="radio" name="method" value="blur"><span>Desenfoque</span><small>Solo difumina la zona.</small></label>
+      </div>
+      <label id="precL"><input type="checkbox" id="precise" checked style="display:inline;width:auto"> Solo píxeles de la marca (más natural)</label>
+    </div>
+    <div class="card">
+      <h3>3 · Exportar</h3>
+      <div class="row">
+        <button class="sec" id="btnPrev" disabled>Vista previa</button>
+        <button id="btnR" disabled>Quitar marca</button>
+      </div>
+      <div class="bar hidden" id="bar"><div></div></div>
+      <div id="msg"></div>
+      <div id="dl" style="margin-top:10px"></div>
+      <div class="note">Usa esta herramienta solo con videos propios o sobre los que tengas derechos. Revisa los términos de la plataforma donde se creó el video.</div>
+    </div>
+  </aside>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const val = n => document.querySelector(`input[name=${n}]:checked`).value;
+const B = '/api/quitamarcas';
+let jid = null, info = null, zones = [], poll = null, drag = null;
+const cv = $('cv'), ctx = cv.getContext('2d');
+const msg = t => $('msg').textContent = t;
+
+// ---------- subida
+const drop = $('drop');
+drop.onclick = () => $('file').click();
+drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files[0]) upload(e.dataTransfer.files[0]); };
+$('file').onchange = e => e.target.files[0] && upload(e.target.files[0]);
+
+async function upload(f) {
+  msg('Subiendo…');
+  const fd = new FormData(); fd.append('file', f);
+  const r = await fetch(`${B}/upload`, {method:'POST', body:fd});
+  if (!r.ok) { msg('Video no válido'); return; }
+  info = await r.json(); jid = info.id;
+  drop.classList.add('hidden'); $('work').classList.remove('hidden');
+  $('t').max = Math.max(0, info.duration - 0.05).toFixed(2);
+  $('t').value = Math.min(1, $('t').max);
+  ['btnDet','btnClr','btnPrev','btnR'].forEach(i => $(i).disabled = false);
+  loadFrame();
+  msg(`Video listo (${info.width}×${info.height}, ${info.fps} fps, ${info.duration.toFixed(1)} s)`);
+}
+
+function loadFrame() {
+  $('tV').textContent = (+$('t').value).toFixed(1);
+  $('img').src = `${B}/jobs/${jid}/frame?t=${$('t').value}&_=${Date.now()}`;
+  view('edit');
+}
+let tTimer; $('t').oninput = () => { $('tV').textContent = (+$('t').value).toFixed(1); clearTimeout(tTimer); tTimer = setTimeout(loadFrame, 200); };
+$('img').onload = () => { cv.width = info.width; cv.height = info.height; draw(); };
+
+// ---------- vistas
+function view(v) {
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  $('img').classList.toggle('hidden', v !== 'edit'); cv.classList.toggle('hidden', v !== 'edit');
+  $('prev').classList.toggle('hidden', v !== 'prev');
+  $('out').classList.toggle('hidden', v !== 'out');
+  if (v !== 'out') $('out').pause();
+}
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => view(b.dataset.v));
+
+// ---------- dibujo de zonas
+const pt = e => { const r = cv.getBoundingClientRect();
+  return [Math.round((e.clientX - r.left) * info.width / r.width), Math.round((e.clientY - r.top) * info.height / r.height)]; };
+cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); drag = {a: pt(e), b: pt(e)}; };
+cv.onpointermove = e => { if (drag) { drag.b = pt(e); draw(); } };
+cv.onpointerup = () => {
+  if (!drag) return;
+  const [x1, y1] = drag.a, [x2, y2] = drag.b; drag = null;
+  const z = {x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1), start: 0, end: null};
+  if (z.w > 4 && z.h > 4) zones.push(z);
+  renderZones(); draw();
+};
+function draw() {
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  const lw = Math.max(2, info.width / 400);
+  ctx.lineWidth = lw; ctx.font = `bold ${Math.max(14, info.width / 50)}px system-ui`;
+  zones.forEach((z, i) => {
+    ctx.fillStyle = 'rgba(61,220,151,.18)'; ctx.fillRect(z.x, z.y, z.w, z.h);
+    ctx.strokeStyle = '#3ddc97'; ctx.strokeRect(z.x, z.y, z.w, z.h);
+    ctx.fillStyle = '#3ddc97'; ctx.fillText(i + 1, z.x + 4, z.y + z.h - 6);
+  });
+  if (drag) { const [x1, y1] = drag.a, [x2, y2] = drag.b;
+    ctx.setLineDash([lw * 3, lw * 2]); ctx.strokeStyle = '#ffb703';
+    ctx.strokeRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1)); ctx.setLineDash([]); }
+}
+function renderZones() {
+  const box = $('zones');
+  if (!zones.length) { box.innerHTML = '<small>Aún no hay zonas.</small>'; return; }
+  box.innerHTML = '';
+  zones.forEach((z, i) => {
+    const el = document.createElement('div'); el.className = 'zone';
+    el.innerHTML = `<div class="head"><span><b>Zona ${i + 1}</b> · ${z.w}×${z.h} px en (${z.x}, ${z.y})</span><button class="x" title="Quitar">✕</button></div>
+      <div class="row"><div><label>Desde (s)</label><input type="number" step="0.1" min="0" value="${z.start}" data-k="start"></div>
+      <div><label>Hasta (s) <small>vacío = final</small></label><input type="number" step="0.1" min="0" value="${z.end ?? ''}" data-k="end"></div></div>`;
+    el.querySelector('.x').onclick = () => { zones.splice(i, 1); renderZones(); draw(); };
+    el.querySelectorAll('input').forEach(inp => inp.onchange = () => {
+      z[inp.dataset.k] = inp.value === '' ? (inp.dataset.k === 'end' ? null : 0) : +inp.value; });
+    box.appendChild(el);
+  });
+}
+$('btnClr').onclick = () => { zones = []; renderZones(); draw(); };
+$('btnDet').onclick = async () => {
+  msg('Buscando elementos fijos (logos, texto)…'); $('btnDet').disabled = true;
+  const r = await fetch(`${B}/jobs/${jid}/detect`, {method:'POST'}); $('btnDet').disabled = false;
+  if (!r.ok) { msg('Error al detectar'); return; }
+  const j = await r.json();
+  if (!j.zones.length) { msg('No encontré ninguna marca fija. Dibújala a mano.'); return; }
+  zones.push(...j.zones); renderZones(); view('edit'); draw();
+  msg(`Detecté ${j.zones.length} zona(s). Revísalas y ajusta si hace falta.`);
+};
+
+// ---------- método
+const syncPrec = () => $('precL').classList.toggle('hidden', val('method') !== 'inpaint');
+document.querySelectorAll('input[name=method]').forEach(r => r.onchange = syncPrec); syncPrec();
+
+// ---------- vista previa / render
+const payload = () => ({method: val('method'), precise: $('precise').checked, zones, time: +$('t').value});
+const post = p => fetch(`${B}/jobs/${jid}/${p}`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload())});
+const err = async r => { try { return (await r.json()).detail; } catch { return r.statusText; } };
+
+$('btnPrev').onclick = async () => {
+  if (!zones.length) { msg('Primero marca al menos una zona.'); return; }
+  msg('Generando vista previa…'); $('btnPrev').disabled = true;
+  const r = await post('preview'); $('btnPrev').disabled = false;
+  if (!r.ok) { msg('Error: ' + await err(r)); return; }
+  $('prev').src = URL.createObjectURL(await r.blob());
+  document.querySelector('[data-v=prev]').disabled = false; view('prev'); msg('Vista previa del fotograma actual.');
+};
+
+$('btnR').onclick = async () => {
+  if (!zones.length) { msg('Primero marca al menos una zona.'); return; }
+  $('dl').innerHTML = ''; $('btnR').disabled = true;
+  const r = await post('render');
+  if (!r.ok) { msg('Error: ' + await err(r)); $('btnR').disabled = false; return; }
+  $('bar').classList.remove('hidden');
+  clearInterval(poll);
+  poll = setInterval(async () => {
+    const s = await (await fetch(`${B}/jobs/${jid}`)).json();
+    msg(s.message || ''); $('bar').firstElementChild.style.width = `${(s.progress || 0) * 100}%`;
+    if (s.stage === 'done') { clearInterval(poll); $('btnR').disabled = false;
+      $('out').src = `${B}/jobs/${jid}/output?dl=0&_=${Date.now()}`;
+      document.querySelector('[data-v=out]').disabled = false; view('out');
+      $('dl').innerHTML = `<a href="${B}/jobs/${jid}/output" download><button>⬇ Descargar video</button></a>`; }
+    if (s.stage === 'error') { clearInterval(poll); $('btnR').disabled = false; $('bar').classList.add('hidden'); msg('Error: ' + s.error); }
+  }, 800);
+};
+setInterval(() => fetch('/api/_ping').catch(() => {}), 5000);
+</script>
+</body>
+</html>

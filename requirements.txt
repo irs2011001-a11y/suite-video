@@ -4,3 +4,4 @@ python-multipart
 faster-whisper
 argostranslate==1.9.6
 av>=14,<17
+opencv-python-headless
