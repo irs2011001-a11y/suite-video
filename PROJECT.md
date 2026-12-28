@@ -25,7 +25,7 @@
   - Pendiente: ofrecer estas voces en el selector de Videoescenas (hoy: descargar y subir como audio propio).
 
 ## Nueva app
-1. Crear `apps/<id>/` con `__init__.py`, `app.json` (`name`, `description`, `icon`), `router.py` (`router = APIRouter(prefix="/api/<id>")`), `static/index.html`.
+1. Crear `apps/<id>/` con `__init__.py`, `app.json` (`name`, `description`, `icon`: emoji o ruta de imagen como `/<id>/icon.png`), `router.py` (`router = APIRouter(prefix="/api/<id>")`), `static/index.html`.
 2. Incluir en la UI el latido `setInterval(() => fetch('/api/_ping'), 5000)` y un enlace `← Suite Video` a `/`.
 3. Envolver trabajos largos con `with common.busy():`.
 

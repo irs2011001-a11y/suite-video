@@ -17,6 +17,7 @@
   a.card { display:block; text-decoration:none; color:inherit; background:var(--card); border:1px solid var(--line); border-radius:16px; padding:22px; transition:transform .15s,border-color .15s; }
   a.card:hover { transform:translateY(-3px); border-color:var(--acc); }
   .ico { font-size:38px; line-height:1; margin-bottom:12px; }
+  .ico img { width:44px; height:44px; border-radius:11px; display:block; }
   .card h2 { margin:0 0 4px; font-size:18px; }
   .card p { margin:0; color:var(--mut); font-size:14px; }
   .empty { color:var(--mut); padding:0 40px; }
@@ -35,7 +36,7 @@
 fetch('/api/_apps').then(r => r.json()).then(apps => {
   const g = document.getElementById('grid');
   if (!apps.length) document.getElementById('empty').hidden = false;
-  g.innerHTML = apps.map(a => `<a class="card" href="${a.url}"><div class="ico">${a.icon || '🧩'}</div><h2>${a.name}</h2><p>${a.description || ''}</p></a>`).join('');
+  g.innerHTML = apps.map(a => `<a class="card" href="${a.url}"><div class="ico">${a.icon?.startsWith('/') ? `<img src="${a.icon}" alt="">` : a.icon || '🧩'}</div><h2>${a.name}</h2><p>${a.description || ''}</p></a>`).join('');
 });
 setInterval(() => fetch('/api/_ping').catch(() => {}), 5000);
 fetch('/api/_ping');

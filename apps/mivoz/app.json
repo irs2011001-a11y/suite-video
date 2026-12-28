@@ -1,5 +1,5 @@
 {
   "name": "Mi Voz",
   "description": "Convierte texto en voz natural y descarga el audio. Usa internet: envía el texto a tu servicio en la nube.",
-  "icon": "🎙️"
+  "icon": "/mivoz/icon.png"
 }
