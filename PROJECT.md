@@ -1,7 +1,7 @@
 # Suite Video (apps locales de video, 100% gratis)
 
 ## Reglas
-- Solo software gratuito/open source, sin APIs de pago ni cuentas. Todo local.
+- Solo software gratuito/open source, sin APIs de pago ni cuentas. Todo local. Única excepción: `mivoz`, que usa internet (modelos gratuitos de OpenRouter).
 - UI en español. Videos origen: español (+ traducción es↔en).
 - Una app = una carpeta en `apps/` (monorepo, un solo repo de GitHub).
 
@@ -20,6 +20,9 @@
   - Pendiente: Piper (voces mejores), Ollama (guion desde idea), upscale de imágenes (se generan a 640x360), subtítulos y música, img2img/IP-Adapter para identidad, cola de generación.
 - `apps/quitamarcas`: `clean.py` + `router.py`. Zonas (rect en px del original + rango `start`/`end` s) dibujadas sobre un fotograma; métodos `delogo` (FFmpeg, rápido; zona sin tocar bordes), `inpaint` (OpenCV Telea por fotograma vía pipes rawvideo, audio copiado; `precise`: máscara solo con píxeles estables/destacados de la marca) y `blur`. `detect()` sugiere zonas: bordes fijos (std baja) en ~40 fotogramas, prioriza esquinas. Un render a la vez (409). Probado con video AIReel 1152x640 48fps: delogo ~7 s, inpaint ~20 s por 5 s de video. Requiere `opencv-python-headless`.
   - Pendiente: relleno IA (LaMa CPU), seguimiento de marcas móviles, procesar varios videos en lote.
+
+- `apps/mivoz`: texto → voz. `cloud.py` llama al Worker de Cloudflare `https://mi-voz.mi-voz.workers.dev` (repo aparte `mi-voz`; `MIVOZ_URL` lo cambia), que guarda la API key de OpenRouter. El PIN se escribe en la UI y queda sin cifrar en `data/mivoz/config.json`; audios en `data/mivoz/audios/<id>/`. Fish da MP3 (con velocidad); HeyGen da PCM que se guarda como WAV. Cupo gratis compartido con el celular (50/día).
+  - Pendiente: ofrecer estas voces en el selector de Videoescenas (hoy: descargar y subir como audio propio).
 
 ## Nueva app
 1. Crear `apps/<id>/` con `__init__.py`, `app.json` (`name`, `description`, `icon`), `router.py` (`router = APIRouter(prefix="/api/<id>")`), `static/index.html`.

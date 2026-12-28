@@ -26,11 +26,11 @@
 <body>
 <header>
   <h1>🎬 Suite <span>Video</span></h1>
-  <p>Tus herramientas de video, locales y gratuitas.</p>
+  <p>Tus herramientas de video gratuitas.</p>
 </header>
 <div class="grid" id="grid"></div>
 <div class="empty" id="empty" hidden>No hay apps instaladas. Agrega una carpeta en <code>apps/</code> con su <code>app.json</code>.</div>
-<footer>Todo se procesa en tu computador. Nada se sube a internet.</footer>
+<footer>Todo se procesa en tu computador, excepto Mi Voz, que envía el texto a internet para crear la voz.</footer>
 <script>
 fetch('/api/_apps').then(r => r.json()).then(apps => {
   const g = document.getElementById('grid');

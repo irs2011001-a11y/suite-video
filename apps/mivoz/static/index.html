@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mi Voz</title>
+<link rel="icon" type="image/png" href="/favicon.png">
+<style>
+  :root { color-scheme:dark; --bg:#14161c; --card:#1e212b; --line:#2e3340; --txt:#e8eaf0; --mut:#9aa1b2; --acc:#ffb703; --err:#ff9d9d; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; font:15px/1.4 system-ui,Segoe UI,sans-serif; background:var(--bg); color:var(--txt); }
+  header { padding:14px 22px; border-bottom:1px solid var(--line); font-weight:600; font-size:17px; }
+  header a { color:inherit; text-decoration:none; }
+  main { display:grid; grid-template-columns:minmax(320px,1fr) 360px; gap:18px; padding:18px 22px; max-width:1300px; margin:auto; }
+  @media (max-width:900px){ main{grid-template-columns:1fr;} }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:14px; }
+  h3 { margin:0 0 10px; font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--mut); }
+  label { display:block; font-size:13px; color:var(--mut); margin:8px 0 3px; }
+  textarea, select, input:not([type=range]) { width:100%; font:inherit; color:var(--txt); background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:9px 10px; }
+  textarea { min-height:240px; font-size:17px; resize:vertical; display:block; }
+  input[type=range]{ width:100%; accent-color:var(--acc); }
+  :focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
+  button, .btn { display:inline-block; background:var(--acc); color:#1b1500; border:none; border-radius:8px; padding:9px 14px; font:600 14px system-ui,Segoe UI,sans-serif; cursor:pointer; text-decoration:none; }
+  .sec { background:#2b2f3c; color:var(--txt); }
+  button:disabled { opacity:.5; cursor:default; }
+  .err { color:var(--err); font-size:13px; margin:8px 0 0; }
+  .err:empty { display:none; }
+  summary { cursor:pointer; font-size:13px; color:var(--mut); margin-top:10px; }
+  small, .mut { color:var(--mut); }
+  .mut { font-size:13px; }
+  a { color:var(--acc); }
+  #list { list-style:none; margin:0; padding:0; }
+  #list li { padding:12px 0; border-top:1px solid var(--line); }
+  #list li:first-child { border-top:0; padding-top:0; }
+  #list p { margin:0; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+  #list audio { width:100%; height:40px; margin:8px 0; display:block; }
+  #login { max-width:400px; margin:60px auto; }
+</style>
+</head>
+<body>
+<header><a href="/" title="Volver a Suite Video">← Suite Video</a> &nbsp;·&nbsp; 🎙️ Mi Voz <small>· usa internet, gratis</small></header>
+
+<form id="login" class="card" hidden>
+  <h3>Conectar Mi Voz</h3>
+  <label for="pin">PIN (el mismo del celular)</label>
+  <input id="pin" type="password" autocomplete="off" required>
+  <p class="mut">Se guarda solo en esta computadora.</p>
+  <button>Conectar</button>
+  <p class="err" id="loginErr" role="alert"></p>
+</form>
+
+<main id="app" hidden>
+  <section>
+    <div class="card">
+      <h3>1 · Texto</h3>
+      <textarea id="text" maxlength="5000" aria-label="Texto" placeholder="Escribe o pega tu guion…"></textarea>
+      <div class="mut" style="text-align:right;margin-top:6px"><span id="count">0</span> / 5000</div>
+    </div>
+    <div class="card">
+      <h3>Tus audios</h3>
+      <p class="mut" id="empty">Aquí aparecerán los audios que generes.</p>
+      <ul id="list"></ul>
+    </div>
+  </section>
+  <aside>
+    <div class="card">
+      <h3>2 · Voz</h3>
+      <select id="voice" aria-label="Voz"></select>
+      <button class="sec" id="rmVoice" style="margin-top:8px" hidden>Quitar esta voz</button>
+      <div id="speedBox">
+        <label for="speed">Velocidad <span id="speedV">1.0</span>×</label>
+        <input id="speed" type="range" min="0.5" max="2" step="0.1" value="1">
+      </div>
+      <details id="addVoice">
+        <summary>Agregar una voz de Fish Audio</summary>
+        <p class="mut">Copia el enlace de una voz de <a href="https://fish.audio/discovery" target="_blank" rel="noopener">fish.audio</a>.</p>
+        <label for="vName">Nombre</label><input id="vName" maxlength="40">
+        <label for="vId">Enlace o ID</label><input id="vId" spellcheck="false">
+        <button class="sec" id="saveVoice" style="margin-top:10px">Guardar voz</button>
+        <p class="err" id="voiceErr" role="alert"></p>
+      </details>
+    </div>
+    <div class="card">
+      <h3>3 · Generar</h3>
+      <button id="gen">Generar voz</button>
+      <p class="err" id="err" role="alert"></p>
+      <p class="mut">El texto se envía a internet para crear la voz. El límite gratis de OpenRouter se comparte con el celular.</p>
+      <p class="mut">Para usarlo en Videoescenas, descarga el audio y súbelo como audio propio de la escena.</p>
+    </div>
+    <button class="sec" id="logout">Olvidar PIN</button>
+  </aside>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const B = '/api/mivoz';
+const HEYGEN = ['nadine','tabitha','noelle','meredith','sabrina','bram','gareth','lucian','weston','vincent'];
+
+async function api(path, method = 'GET', body) {
+  let r;
+  try {
+    r = await fetch(B + path, {method, ...(body && {headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)})});
+  } catch { throw new Error('Suite Video no responde. Ciérrala y ábrela de nuevo.'); }
+  const j = await r.json().catch(() => ({}));
+  if (r.ok) return j;
+  throw Object.assign(new Error(typeof j.detail === 'string' ? j.detail : 'Algo falló. Intenta de nuevo.'), {status:r.status});
+}
+
+function show(ready) {
+  $('login').hidden = ready; $('app').hidden = !ready;
+  if (!ready) $('pin').focus();
+}
+$('login').onsubmit = async e => {
+  e.preventDefault(); $('loginErr').textContent = '';
+  try { await api('/pin', 'POST', {pin:$('pin').value}); $('pin').value = ''; show(true); }
+  catch (x) { $('loginErr').textContent = x.message; }
+};
+$('logout').onclick = async () => { await api('/pin', 'DELETE'); show(false); };
+
+// Voces
+const saved = () => JSON.parse(localStorage.getItem('mivoz.voices') || '[]');
+const setSaved = v => localStorage.setItem('mivoz.voices', JSON.stringify(v));
+function renderVoices(sel = localStorage.getItem('mivoz.voice')) {
+  const group = (label, opts) => { const g = document.createElement('optgroup'); g.label = label; g.append(...opts.map(([n, v]) => new Option(n, v))); return g; };
+  $('voice').replaceChildren(
+    group('Fish Audio (MP3)', [['Predeterminada', 'fish:'], ...saved().map(v => [v.name, 'fish:' + v.id])]),
+    group('HeyGen (WAV)', HEYGEN.map(v => [v[0].toUpperCase() + v.slice(1), 'heygen:' + v])));
+  if ([...$('voice').options].some(o => o.value === sel)) $('voice').value = sel;
+  voiceChanged();
+}
+function voiceChanged() {
+  const [engine, id] = $('voice').value.split(':');
+  localStorage.setItem('mivoz.voice', $('voice').value);
+  $('speedBox').hidden = engine !== 'fish';
+  $('rmVoice').hidden = engine !== 'fish' || !id;
+}
+$('voice').onchange = voiceChanged;
+$('saveVoice').onclick = () => {
+  const id = $('vId').value.toLowerCase().match(/(?<![a-f0-9])[a-f0-9]{32}(?![a-f0-9])/)?.[0];
+  $('voiceErr').textContent = id ? '' : 'No encuentro un ID de voz en ese enlace.';
+  if (!id) return;
+  setSaved([...saved().filter(v => v.id !== id), {id, name:$('vName').value.trim() || 'Voz ' + id.slice(0, 4)}]);
+  $('vName').value = $('vId').value = ''; $('addVoice').open = false;
+  renderVoices('fish:' + id);
+};
+$('rmVoice').onclick = () => { const id = $('voice').value.split(':')[1]; setSaved(saved().filter(v => v.id !== id)); renderVoices('fish:'); };
+
+// Texto y generación
+const count = () => $('count').textContent = $('text').value.length;
+$('text').oninput = () => { count(); localStorage.setItem('mivoz.draft', $('text').value); };
+$('speed').oninput = () => $('speedV').textContent = Number($('speed').value).toFixed(1);
+$('gen').onclick = async () => {
+  const text = $('text').value.trim();
+  $('err').textContent = text ? '' : 'Escribe un texto primero.';
+  if (!text) return;
+  const [engine, voice] = $('voice').value.split(':');
+  $('gen').disabled = true; $('gen').textContent = 'Generando…';
+  try {
+    await api('/speech', 'POST', {text, engine, voice, voice_name:$('voice').selectedOptions[0].text, speed:Number($('speed').value)});
+    await load();
+    $('list').querySelector('audio')?.play().catch(() => {});
+  } catch (x) {
+    if (x.status === 401) { $('loginErr').textContent = x.message; show(false); }
+    else $('err').textContent = x.message;
+  } finally { $('gen').disabled = false; $('gen').textContent = 'Generar voz'; }
+};
+
+// Audios guardados
+const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+async function load() {
+  const items = await api('/audios');
+  $('empty').hidden = items.length > 0;
+  $('list').replaceChildren(...items.map(a => {
+    const url = `${B}/audios/${a.id}/file`;
+    const when = new Date(a.created * 1000).toLocaleString('es', {dateStyle:'medium', timeStyle:'short'});
+    const del = el('button', {className:'sec', textContent:'Borrar', onclick: async () => {
+      if (!confirm('¿Borrar este audio? No se puede recuperar.')) return;
+      try { await api('/audios/' + a.id, 'DELETE'); await load(); } catch (x) { $('err').textContent = x.message; }
+    }});
+    return el('li', {}, el('p', {textContent:a.text}), el('small', {textContent:`${a.voice_name}, ${when}`}),
+      el('audio', {controls:true, src:url, preload:'metadata'}),
+      el('a', {className:'btn', href:url + '?dl=1', download:'', textContent:'Descargar'}), ' ', del);
+  }));
+}
+
+$('text').value = localStorage.getItem('mivoz.draft') || '';
+count(); renderVoices();
+api('/status').then(s => show(s.ready)).catch(x => { show(false); $('loginErr').textContent = x.message; });
+load().catch(() => {});
+setInterval(() => fetch('/api/_ping').catch(() => {}), 5000);
+fetch('/api/_ping').catch(() => {});
+</script>
+</body>
+</html>
